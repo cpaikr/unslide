@@ -32,6 +32,8 @@ predictable.
 | PDF artifact        | A delivery output printed from canonical HTML, not a second renderer                           |
 | Inspection artifact | A disposable image rendered from the HTML or PDF target being judged                           |
 | Recipe              | Optional editable visual source; never a runtime requirement                                   |
+| Viewer              | Optional report-placed component that presents pages one at a time on screen                   |
+| Annotation          | A typed note a reader attaches to a page in the viewer, persisted as nonvisual JSON            |
 
 These terms describe behavior, not required React components, classes, or DOM
 structure.
@@ -111,6 +113,21 @@ Tagged output and outlines are useful defaults, not claims of PDF/UA or WCAG
 conformance. Exact environment, semantics, accessibility limits, repeatability,
 and deferred PDF features belong to the [support contract](SUPPORT.md).
 
+## Presentation Viewer
+
+A report may place the packaged viewer component in its document; scaffolds
+include it by default. The viewer stays inactive until the reader invokes it,
+then shows one marked page at a time scaled to the screen, navigates by
+keyboard, and lets the reader place, edit, move, and delete typed notes.
+Notes autosave in browser storage and are written into the HTML file on
+explicit save, as machine-readable JSON keyed by page ID. One button copies
+all notes to the clipboard as plain text grouped by page.
+
+The viewer never restyles report pages, and report styles must not reach the
+viewer. Viewer UI and notes are screen-only, so capture and PDF export are the
+same with or without it. [D7](decisions/0007-built-in-presentation-viewer.md)
+records the decision.
+
 ## Recipes and Continuing Scope
 
 Scaffolding may create removable report source and styling. A managed recipe
@@ -118,8 +135,8 @@ registry remains deferred until repeated adoption proves that one-time source
 is insufficient; any future design must preserve user ownership, modification
 safety, and an explicit conflict path.
 
-Automatic pagination, fit repair, visual editing, presentation behavior,
-business calculations, mandatory design systems, and speculative adapters
+Automatic pagination, fit repair, visual editing, presentation behavior
+beyond the optional viewer, business calculations, mandatory design systems, and speculative adapters
 remain outside the product boundary. [D3](decisions/0003-headless-artifact-protocol.md)
 records the rationale, and the
 [product scope](../PRODUCT.md#deferred-capability-gates) owns the evidence

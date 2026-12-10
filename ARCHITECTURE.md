@@ -98,7 +98,10 @@ when possible, and retains recovery staging when rollback cannot finish.
   Node.js, Playwright, or application server.
 - Report source owns every visual and structural design decision.
 - Runtime modules inject no document shell, CSS reset, page geometry, wrapper,
-  chrome, numbering, typography, or design token.
+  chrome, numbering, typography, or design token. The optional viewer is
+  present only when report source places it.
+- Viewer UI and annotations are screen-only and inactive on load; capture and
+  PDF export never activate them.
 - Every artifact page has one stable unique marker and is discovered in DOM
   order.
 - Protocol validation observes identity and static readiness; it does not judge
@@ -132,3 +135,4 @@ when possible, and retains recovery staging when rollback cannot finish.
 - [D4 — HTML-first PDF export](docs/decisions/0004-html-first-pdf-export.md)
 - [D5 — Effect v4 internal runtime](docs/decisions/0005-effect-v4-internal-runtime.md)
 - [D6 — Public npm distribution](docs/decisions/0006-public-npm-distribution.md)
+- [D7 — Built-in presentation viewer](docs/decisions/0007-built-in-presentation-viewer.md)
