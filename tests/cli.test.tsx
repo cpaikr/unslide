@@ -1225,6 +1225,24 @@ test("CLI discovers a project from nested paths and handles spaces end to end", 
   }
 });
 
+test("CLI builds report source from paths containing URL syntax", async () => {
+  // "#" and "%" are URL syntax; a source path passed to the ESM loader as a bare specifier
+  // fails on them here and on every Windows drive path.
+  const projectRoot = await createProject("unslide cli #50% project ");
+
+  try {
+    const build = await runCli(["build", "fixture"], projectRoot);
+    assert.equal(build.exitCode, 0, build.stdout);
+    assert.equal(build.stderr, "");
+    assert.match(
+      await readFile(resolve(projectRoot, "generated output", "report file.html"), "utf8"),
+      /data-unslide-page="fixture"/,
+    );
+  } finally {
+    await rm(projectRoot, { recursive: true, force: true });
+  }
+});
+
 test("CLI inspection accepts a standalone artifact without project configuration", async () => {
   const directory = await mkdtemp(resolve(repositoryRoot, ".tmp", "unslide artifact "));
   const artifactPath = resolve(directory, "existing report.html");
