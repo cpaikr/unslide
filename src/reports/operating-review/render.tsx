@@ -1,6 +1,6 @@
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { readTextAsset } from "unslide/react";
+import { PresentationViewer, readTextAsset } from "unslide/react";
 import { operatingReviewData } from "./data.js";
 import { OperatingReview } from "./report.js";
 
@@ -18,6 +18,7 @@ export default (
     </head>
     <body>
       <OperatingReview data={operatingReviewData} />
+      <PresentationViewer documentId="a1efb411-4e05-4b06-b3de-11e4e44fab52" />
     </body>
   </html>
 );
