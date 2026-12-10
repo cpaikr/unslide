@@ -115,13 +115,17 @@ and deferred PDF features belong to the [support contract](SUPPORT.md).
 
 ## Presentation Viewer
 
-A report may place the packaged viewer component in its document; scaffolds
-include it by default. The viewer stays inactive until the reader invokes it,
+The viewer is planned in the [presentation viewer plan](../plans/presentation-viewer.md)
+and not yet implemented; this section describes its target behavior. A report
+will place the packaged viewer component in its document, and scaffolds will
+include it by default. The viewer stays inactive until the reader presses its
+key or opens its URL fragment,
 then shows one marked page at a time scaled to the screen, navigates by
 keyboard, and lets the reader place, edit, and delete typed notes. Each note
 records a text snippet from the element under it. Notes autosave in browser
 storage under a report-supplied document ID and the page ID, so they survive a
-rebuild. The reader copies all notes to the clipboard as plain text grouped by
+rebuild that keeps both IDs. Changing either detaches existing notes; export
+them first. The reader copies all notes to the clipboard as plain text grouped by
 page, or downloads them as machine-readable JSON. Writing notes into the HTML
 file on explicit save is a later stage; a rebuild drops notes embedded that
 way.

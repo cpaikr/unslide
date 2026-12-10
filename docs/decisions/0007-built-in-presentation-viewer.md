@@ -31,7 +31,8 @@ viewer.
 
 The viewer:
 
-- is inactive until the reader presses a key, so the document opens and
+- is inactive until the reader presses a key or opens the presentation URL
+  fragment, so a plain load opens the document and
   behaves exactly as before;
 - finds pages through `data-unslide-page` in DOM order and shows one at a time,
   scaled to fit the viewport from the page's own rendered box, without changing
@@ -98,8 +99,10 @@ Costs:
   the second doubles a file that already inlines its assets.
 - Carrying embedded notes forward in `unslide build`. A build would then depend
   on its previous output.
-- A document identity derived from the build or the file path. The first
-  changes on every build; the second collides between copies.
+- A document identity derived from the build, the file path, or the report
+  name. The first changes on every build; the second collides between copies;
+  the third collides between independently scaffolded reports with the same
+  name.
 
 ## Revisit When
 

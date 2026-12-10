@@ -6,7 +6,11 @@ the lockfile remain authoritative for dependency pins.
 
 ## Reference Environment
 
-| Component             | Verified release environment    |
+The table lists target pins. Support in this environment is claimed once a run
+there, including the repeated packed-consumer runs described under
+repeatability, confirms them.
+
+| Component             | Target release environment      |
 | --------------------- | ------------------------------- |
 | Host                  | macOS 26 on arm64               |
 | Node.js               | 24.15.0                         |

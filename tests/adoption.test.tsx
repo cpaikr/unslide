@@ -187,6 +187,7 @@ test(
         "./support.md",
       ]);
       for (const name of ["pdfjs-dist", "@napi-rs/canvas", "effect"]) {
+        assert.ok(repositoryManifest.dependencies[name], `${name} must be pinned in package.json`);
         assert.equal(installedManifest.dependencies[name], repositoryManifest.dependencies[name]);
       }
 

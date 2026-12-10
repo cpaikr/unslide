@@ -27,11 +27,15 @@ Saving notes into the HTML file itself is the follow-on plan,
   the packaged component exported from the public React entry is a thin wrapper
   that emits that script inline. The renderer injects nothing. `unslide init`
   scaffolds include it; the proof reports adopt it.
-- Document identity: the report passes a stable ID to the viewer, and the
-  scaffold fills in the report name. Browser storage is keyed by that ID and
-  page ID, so notes re-attach to their pages after a rebuild. A build-generated
-  or path-derived identity is rejected: the first changes on every build, the
-  second collides between copies.
+- Document identity: the report passes a stable ID to the viewer. `unslide
+  init` generates a random ID (UUID) once and writes it as a literal into the
+  scaffolded report source, so it stays stable across rebuilds and differs
+  between independently scaffolded reports, including ones with the same name.
+  Browser storage is keyed by that ID and page ID, so notes re-attach to their
+  pages after a rebuild. A build-generated, path-derived, or name-derived
+  identity is rejected: the first changes on every build, the second collides
+  between copies, and the third collides between projects that reuse a report
+  name.
 - Activation: inactive on load. A key (`P`) or URL fragment enters
   presentation mode; `Esc` returns to the normal page stack. The fragment
   tracks the current page so a reload keeps position.
@@ -89,7 +93,8 @@ laser pointer, presenter window, audio recording, annotations in PDF.
 ## Validation
 
 - `pnpm run check` and `pnpm test`.
-- Tests: viewer inactive on load; HTML capture and PDF export of a report with
+- Tests: viewer inactive on a plain load and active on a load with the
+  presentation fragment; HTML capture and PDF export of a report with
   the viewer match one without it; key navigation reaches every marked page in
   DOM order; keys typed into a note do not navigate; notes survive reload, and
   survive a rebuild that keeps the document ID and page IDs; copied text and

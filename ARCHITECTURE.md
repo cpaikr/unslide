@@ -100,8 +100,10 @@ when possible, and retains recovery staging when rollback cannot finish.
 - Runtime modules inject no document shell, CSS reset, page geometry, wrapper,
   chrome, numbering, typography, or design token. The optional viewer is
   present only when report source places it.
-- Viewer UI and annotations are screen-only and inactive on load; capture and
-  PDF export never activate them.
+- Target, per the [presentation viewer plan](plans/presentation-viewer.md):
+  viewer UI and annotations are screen-only and stay inactive until the reader
+  presses the activation key or opens the presentation URL fragment; capture
+  and PDF export never activate them.
 - Every artifact page has one stable unique marker and is discovered in DOM
   order.
 - Protocol validation observes identity and static readiness; it does not judge
