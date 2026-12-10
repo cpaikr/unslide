@@ -36,7 +36,7 @@ Saving notes into the HTML file itself is the follow-on plan,
   identity is rejected: the first changes on every build, the second collides
   between copies, and the third collides between projects that reuse a report
   name.
-- Activation: inactive on load. A key (`P`) or URL fragment enters
+- Activation: inactive on a plain load. A key (`P`) or URL fragment enters
   presentation mode; `Esc` returns to the normal page stack. The fragment
   tracks the current page so a reload keeps position.
 - Navigation: next on Right, Down, PageDown, Space; previous on Left, Up,
