@@ -1,4 +1,11 @@
 {
   "$schema": "./node_modules/oxfmt/configuration_schema.json",
-  "ignorePatterns": ["dist/**", "artifacts/**", ".tmp/**", "CHANGELOG.md"]
+  "ignorePatterns": [
+    "dist/**",
+    "artifacts/**",
+    ".tmp/**",
+    ".agents/**",
+    ".claude/**",
+    "CHANGELOG.md"
+  ]
 }
