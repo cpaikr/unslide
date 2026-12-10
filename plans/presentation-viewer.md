@@ -13,20 +13,30 @@ Saving notes into the HTML file itself is the follow-on plan,
 
 ## Current state
 
-- Scope accepted in [D7](../docs/decisions/0007-built-in-presentation-viewer.md);
-  `PRODUCT.md`, `docs/DESIGN.md`, and `ARCHITECTURE.md` reflect it.
-- Prior-art survey: no existing viewer accepts arbitrary marked pages without
-  imposing its own DOM and scaling. Marp CLI's bespoke template is the
-  reference for key map and fullscreen behavior.
-- No implementation yet.
+- Scope accepted in [D7](../docs/decisions/0007-built-in-presentation-viewer.md).
+- Scope items 1 to 8 are implemented on branch `feat/presentation-viewer`:
+  `PresentationViewer` in `unslide/react` (`src/unslide/viewer.ts`), the
+  `unslide init` scaffold, both proof reports, `docs/PROTOCOL.md`,
+  `README.md`, and current-state product, design, architecture, and support
+  docs.
+- Local evidence is listed under Validation. Not yet run: `pnpm run validate`
+  on the Linux CI reference path and the manual check in desktop Chrome.
 
 ## Decisions
 
 - Delivery: the viewer is one self-contained browser script with its styles.
   The React authoring module serializes static markup and nothing hydrates, so
-  the packaged component exported from the public React entry is a thin wrapper
-  that emits that script inline. The renderer injects nothing. `unslide init`
-  scaffolds include it; the proof reports adopt it.
+  `PresentationViewer` (one required `documentId` prop) renders only
+  `<script data-unslide-viewer>`. The renderer injects nothing. `unslide init`
+  scaffolds include it; the proof reports adopt it with literal UUIDs.
+- Bundling (settled): no bundler. `viewerClient` is one function with no
+  imports or module-scope references; the component emits
+  `(fn.toString())(config)` inside a wrapper that defines an identity
+  `__name`, because `tsx`/esbuild keepNames inserts `__name(...)` calls into
+  function bodies while `tsc` output does not. `</script` and `<!--` are
+  escaped. `tsc` already emits `dist/unslide/viewer.js`, which the package
+  `files` glob ships; a test renders the script from a fresh `tsc` build in a
+  plain Node process and runs both variants in Chromium.
 - Document identity: the report passes a stable ID to the viewer. `unslide
   init` generates a random ID (UUID) once and writes it as a literal into the
   scaffolded report source, so it stays stable across rebuilds and differs
@@ -36,17 +46,32 @@ Saving notes into the HTML file itself is the follow-on plan,
   identity is rejected: the first changes on every build, the second collides
   between copies, and the third collides between projects that reuse a report
   name.
-- Activation: inactive on a plain load. A key (`P`) or URL fragment enters
-  presentation mode; `Esc` returns to the normal page stack. The fragment
-  tracks the current page so a reload keeps position.
+- Activation: inactive on a plain load; the script only registers listeners
+  and reads the fragment. `P` enters at the most visible page; `#present` at
+  the first page and `#present=<page-id>` at that page. The fragment tracks the
+  current page through `history.replaceState`; leaving restores the prior
+  fragment or clears it. `Esc` ends a note edit first, then exits;
+  `beforeprint` exits.
 - Navigation: next on Right, Down, PageDown, Space; previous on Left, Up,
-  PageUp; Home and End for first and last; `F` toggles fullscreen. Navigation
-  and activation keys are ignored while a note is being edited. One screen; no
-  presenter window or overview in this version.
-- Scaling: compute a uniform transform from the current page's rendered box to
-  the viewport. Never change report CSS or page geometry. The mechanism for
-  isolating one page from arbitrary report wrappers is settled by the spike in
-  scope item 1.
+  PageUp, Shift+Space; Home and End for first and last; `F` toggles
+  fullscreen; `N`, `C`, and `D` add a note, copy, and download. Keys are
+  ignored with Ctrl, Meta, or Alt held and while focus is in a note or a form
+  field. One screen; no presenter window or overview in this version.
+- Scaling and isolation (settled by the spike): pages are never reparented and
+  their layout boxes never change. While presenting, the viewer locks root
+  scrolling, draws an opaque fixed backdrop from its shadow root, and sets on
+  the current page only inline `transform` (translate plus uniform scale from
+  its measured box to a centered fit, `transform-origin: 0 0`), a `z-index`
+  above the backdrop, and `position: relative` when the page is static. The
+  backdrop, the page, and the toolbar and notes layer share the root stacking
+  context (backdrop, page, UI in that order) because the shadow host is
+  `display: contents`. The `style` attribute of the page and of `<html>` is
+  saved and restored as a string. Layout reruns on resize, scroll, full-screen
+  change, load, and font readiness.
+- Layout constraint: a page ancestor must not be transformed, clip overflow, or
+  create a stacking context. Activation names offending ancestors in one
+  `console.warn`; `docs/PROTOCOL.md` states the constraint. Both proof reports
+  meet it.
 - Annotations: typed text notes only. Place by double-click (or a key) on the
   current page, edit inline, delete. No drag-to-move in this version; delete
   and place again. Positions are stored relative to the page box so they
@@ -54,17 +79,26 @@ Saving notes into the HTML file itself is the follow-on plan,
 - Anchor context: at placement, each note records a short text snippet from
   the element under it. Coordinates alone do not tell an agent what a note
   refers to; the snippet does.
-- Persistence: autosave to `localStorage` under the document and page ID.
+- Persistence: autosave to `localStorage` key `unslide:notes:<documentId>`,
+  notes keyed by page ID. Unreadable values are replaced on the next save; a
+  stored object of another format version is left unchanged and new notes are
+  not saved; blocked storage keeps notes in memory with an on-screen warning.
 - Export: one viewer button (and a key) copies every note to the clipboard as
   plain text, ordered by page in DOM order, each group headed by page number
   and ID, each note with its anchor snippet, with brief confirmation. A second
   action downloads the same notes as a JSON file. Copy uses the async Clipboard
   API with a fallback where it is unavailable.
-- Notes format: one versioned JSON object with the document ID and notes keyed
-  by page ID (text, position, anchor snippet, timestamps). Browser storage and
-  the downloaded file share it, and the in-file save plan embeds the same
-  object.
-- Design: use the impeccable skill for the viewer's UI design and polish.
+- Notes format: notes format v1 in `docs/PROTOCOL.md`: `format`, `version`,
+  `documentId`, `pageOrder` (DOM order when written, because object key order
+  is not reliable for integer-like page IDs), and `pages` keyed by page ID.
+  Browser storage and the downloaded file share it, and the in-file save plan
+  embeds the same object. Notes of page IDs missing from the document stay
+  stored and export as an unmatched group after the document's pages.
+- Design: restrained screen chrome that recedes behind arbitrary report
+  designs: near-black backdrop, one dark pill toolbar at the bottom that fades
+  after a short idle (stays on touch devices), authored stroke SVG icons, system
+  UI type, and pale yellow paper notes with an amber focus ring. Designed with
+  the impeccable skill.
 - Isolation: viewer UI and notes live in a shadow root or equivalent, outside
   the page elements, so report styles and viewer styles cannot affect each
   other. Viewer UI and notes are hidden in print media.
@@ -92,28 +126,47 @@ laser pointer, presenter window, audio recording, annotations in PDF.
 
 ## Validation
 
-- `pnpm run check` and `pnpm test`.
-- Tests: viewer inactive on a plain load and active on a load with the
-  presentation fragment; HTML capture and PDF export of a report with
-  the viewer match one without it; key navigation reaches every marked page in
-  DOM order; keys typed into a note do not navigate; notes survive reload, and
-  survive a rebuild that keeps the document ID and page IDs; copied text and
-  downloaded JSON list every note in page order with its anchor snippet; print
-  media hides viewer and notes.
+- `pnpm run check` and `pnpm test`. `tests/viewer.test.tsx` runs real
+  Chromium against rendered fixtures and covers: inactive plain load with a DOM
+  identical to a no-viewer build apart from the script; activation from
+  `#present` and `#present=<page-id>`; key navigation through every page in DOM
+  order with centered uniform fit and resize relayout; exact restoration of
+  page and root `style` attributes on exit; keys typed in a note not
+  navigating; notes surviving reload and a rebuild that keeps the IDs, and
+  deletion; copied text and downloaded JSON listing every note in page order
+  with anchors and an unmatched group; unreadable, newer-version, and blocked
+  storage; notes adopted across tabs; page IDs named like object properties;
+  toolbar buttons; in-report fragment links leaving presentation mode; print
+  media hiding viewer and notes and `beforeprint` exiting; ASCII-only script
+  text; the ancestor warning; identical HTML capture and PDF-native page images with
+  and without the viewer; and error-free script execution from `tsx` source and
+  a fresh `tsc` build. `tests/cli.test.tsx` covers the scaffolded document ID,
+  `unchanged` on re-run, distinct IDs across scaffolds, and conflict on edit;
+  `tests/adoption.test.tsx` checks the packed `viewer.js` and builds the
+  scaffold in a packed consumer.
 - `pnpm run validate`, then inspect every regenerated HTML and PDF page image
   of the proof reports.
 - Manual check in Chrome on a `file://` report: present, navigate, annotate,
-  copy, download, rebuild, reopen.
+  copy, download, full screen, rebuild, reopen.
+
+## Spike record
+
+On `file://` copies of both proof reports in Playwright Chromium, at 1440x900
+and 390x844: the current page scaled to a centered fit over the backdrop for
+the portrait spike pages and the landscape operating-review pages, notes
+stayed aligned to the page box, and leaving restored the page stack. The async
+Clipboard API succeeded on `file://` after a key press, and downloads from a
+Blob URL through a shadow-root anchor produced the JSON file. Chromium can
+leave `style=""` after `removeAttribute("style")` on an element whose inline
+declaration was changed through CSSOM, so restoration writes the saved string
+before removing the attribute.
 
 ## Open questions
 
-- Which isolation mechanism holds for both proof reports, and what a report
-  must avoid for the viewer to work (for example, transformed ancestors of a
-  page). Scope item 1 answers this.
-- Bundling of the viewer script: a bundler step in `build:package`, or a
-  dependency-free script small enough to compile with `tsc` alone. Scope item 2
-  answers this.
+None for this plan.
 
 ## Next action
 
-Run the scope item 1 spike.
+Run `pnpm run validate` on the CI reference path, inspect the regenerated
+proof-report images, and do the manual desktop Chrome check; then close this
+plan and update `ROADMAP.md`.

@@ -78,6 +78,57 @@ Configuration loading additionally rejects paths that escape the project root
 and overlapping source and output paths. Visual choices do not belong in
 configuration.
 
+## Presenting and Notes
+
+A report can carry the optional presentation viewer exported by
+`unslide/react`. `unslide init` places it with a generated document ID; keep
+that ID unchanged, and give independent reports different IDs:
+
+```tsx
+<body>
+  <main>{/* marked pages */}</main>
+  <PresentationViewer documentId="0b6f3c8e-5d1a-4c2b-9e7f-3a4b5c6d7e8f" />
+</body>
+```
+
+Open the HTML file in Chrome and press `P`, or open it with `#present` or
+`#present=<page-id>` appended to the URL. The viewer shows one page at a time,
+scaled to the window, and keeps the page in the URL so a reload returns to it.
+
+| Key                           | Action                                |
+| ----------------------------- | ------------------------------------- |
+| `P`                           | Present, starting at the visible page |
+| Right, Down, PageDown, Space  | Next page                             |
+| Left, Up, PageUp, Shift+Space | Previous page                         |
+| Home, End                     | First, last page                      |
+| `F`                           | Toggle full screen                    |
+| `N`, or double-click the page | Add a note                            |
+| `C`                           | Copy all notes as text                |
+| `D`                           | Download all notes as JSON            |
+| Esc                           | Finish editing a note, then exit      |
+
+The toolbar at the bottom offers the same actions. Notes are typed text placed
+on the current page; click one to edit it, and use its delete button or clear
+its text to remove it. Notes cannot be moved: delete and place again. While a
+note is being edited, keys type into it instead of navigating.
+
+Each note records a short snippet of the report text under it, so a copied
+note such as `- near "Net revenue": check against plan` says what it refers
+to. Copy lists notes by page in document order, headed by page number and ID.
+Download saves the same notes in the JSON format defined by the
+[artifact protocol](docs/PROTOCOL.md#notes-format-v1).
+
+Notes save automatically in the browser's storage for that document ID and
+page ID, so they survive reloads and a rebuild that keeps both IDs. Changing
+the document ID detaches every note; renaming or removing a page moves its
+notes to an "unmatched page" group in copies and downloads. Saved notes stay in
+that browser profile and disappear if its site data is cleared; copy or
+download them to keep or share them. Printing, HTML capture, and PDF export
+never show the viewer or notes. The viewer needs page ancestors without
+transforms, overflow clipping, or stacking contexts; the
+[protocol](docs/PROTOCOL.md#layout-constraint) lists the conditions, and the
+browser console names any offending element.
+
 ## CLI Automation Contract
 
 With no command, `unslide` discovers the nearest `unslide.json` from the
@@ -126,7 +177,8 @@ local paths or authored content and should be handled as sensitive diagnostics.
 The public package exposes only:
 
 - the `unslide` executable;
-- `unslide/react` for React authoring and local-asset helpers;
+- `unslide/react` for React authoring, local-asset helpers, and the optional
+  presentation viewer;
 - the project [JSON Schema](schema/unslide.schema.json);
 - the [artifact protocol](docs/PROTOCOL.md); and
 - the [supported delivery contract](docs/SUPPORT.md).
