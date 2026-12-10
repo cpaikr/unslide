@@ -17,6 +17,7 @@ const repositoryManifest = JSON.parse(
 ) as {
   name: string;
   version: string;
+  dependencies: Record<string, string>;
 };
 
 function shellQuote(value: string): string {
@@ -179,9 +180,9 @@ test(
         "./schema/unslide.json",
         "./support.md",
       ]);
-      assert.equal(installedManifest.dependencies["pdfjs-dist"], "6.1.200");
-      assert.equal(installedManifest.dependencies["@napi-rs/canvas"], "1.0.2");
-      assert.equal(installedManifest.dependencies.effect, "4.0.0-beta.97");
+      for (const name of ["pdfjs-dist", "@napi-rs/canvas", "effect"]) {
+        assert.equal(installedManifest.dependencies[name], repositoryManifest.dependencies[name]);
+      }
 
       const help = await runConsumerCli(consumerRoot, ["--help"]);
       assert.match(String(help.bin), /\/bin\/unslide\.mjs$/);

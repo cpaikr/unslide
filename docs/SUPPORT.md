@@ -1,20 +1,20 @@
 # Supported Delivery Contract
 
-This document records the verified `0.1.1` delivery boundary. It is narrower
+This document records the supported delivery boundary. It is narrower
 than what the underlying libraries may happen to support. `package.json` and
 the lockfile remain authoritative for dependency pins.
 
 ## Reference Environment
 
-| Component             | Verified release environment     |
-| --------------------- | -------------------------------- |
-| Host                  | macOS 26 on arm64                |
-| Node.js               | 24.15.0                          |
-| pnpm                  | 11.12.0                          |
-| Playwright            | 1.61.1                           |
-| Managed Chromium      | Chrome for Testing 149.0.7827.55 |
-| PDF parser/rasterizer | PDF.js 6.1.200                   |
-| Node canvas           | `@napi-rs/canvas` 1.0.2          |
+| Component             | Verified release environment    |
+| --------------------- | ------------------------------- |
+| Host                  | macOS 26 on arm64               |
+| Node.js               | 24.15.0                         |
+| pnpm                  | 12.28.0                         |
+| Playwright            | 1.65.2                          |
+| Managed Chromium      | Chrome for Testing 159.0.8154.6 |
+| PDF parser/rasterizer | PDF.js 6.5.438                  |
+| Node canvas           | `@napi-rs/canvas` 1.2.1         |
 
 The package accepts Node.js 24.15 or newer within the Node 24 release line.
 Other operating systems, architectures, Node major versions, package managers,
@@ -23,7 +23,7 @@ browsers, PDF engines, and rasterizers are not currently claimed.
 Install the package-matched browser before capture or export:
 
 ```sh
-pnpm dlx playwright@1.61.1 install chromium
+pnpm dlx playwright@1.65.2 install chromium
 ```
 
 ## Supported Behavior

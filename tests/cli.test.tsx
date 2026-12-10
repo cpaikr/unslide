@@ -864,7 +864,7 @@ test("operational failures use stable codes, corrective commands, and diagnostic
         code: "browser-not-installed",
         message: "The canonical Chromium browser is not installed.",
       },
-      help: ["Run pnpm dlx playwright@1.61.1 install chromium"],
+      help: ["Run pnpm dlx playwright@1.65.2 install chromium"],
     });
 
     const executableProbe = await execFileAsync(
