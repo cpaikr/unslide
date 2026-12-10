@@ -223,14 +223,12 @@ export function withLoadedArtifact<T>(
     );
 
     const resourceIssues = (requests: Iterable<Request>, message: string): ArtifactDiagnostic[] =>
-      [...requests].map(
-        (request): ArtifactDiagnostic => ({
-          code: "resource-pending",
-          message,
-          resource: displayResource(request.url()),
-          source: "browser",
-        }),
-      );
+      [...requests].map((request): ArtifactDiagnostic => ({
+        code: "resource-pending",
+        message,
+        resource: displayResource(request.url()),
+        source: "browser",
+      }));
     const waitForTrackedResources = async (deadline: number) => {
       while (true) {
         const remainingMs = deadline - Date.now();
