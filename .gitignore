@@ -2,3 +2,10 @@ node_modules/
 dist/
 artifacts/
 .tmp/
+
+# sjskills.toml selects project skills; .agents/.claude skill copies and
+# .sjskills/state.json are tracked, transaction scratch is local.
+/.sjskills/quarantine/
+/.sjskills/recovery/
+/.claude/scheduled_tasks.lock
+/.claude/settings.local.json

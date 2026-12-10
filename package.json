@@ -67,28 +67,28 @@
     "inspect-pdf:spike": "pnpm --silent run unslide inspect-pdf spike"
   },
   "dependencies": {
-    "@effect/platform-node-shared": "4.0.0-beta.97",
-    "@napi-rs/canvas": "1.0.2",
-    "@toon-format/toon": "2.3.0",
-    "@types/react": "19.1.8",
+    "@effect/platform-node-shared": "4.2.1",
+    "@napi-rs/canvas": "1.2.1",
+    "@toon-format/toon": "4.4.0",
+    "@types/react": "19.3.3",
     "ajv": "8.20.0",
-    "effect": "4.0.0-beta.97",
-    "pdfjs-dist": "6.1.200",
-    "playwright": "1.61.1",
-    "react": "19.1.0",
-    "react-dom": "19.1.0",
-    "tsx": "4.20.3"
+    "effect": "4.2.1",
+    "pdfjs-dist": "6.5.438",
+    "playwright": "1.65.2",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "tsx": "4.23.15"
   },
   "devDependencies": {
-    "@effect/language-service": "0.87.0",
-    "@types/node": "24.0.13",
-    "@types/react-dom": "19.1.6",
-    "oxfmt": "0.59.0",
-    "oxlint": "1.74.0",
-    "typescript": "5.8.3"
+    "@effect/language-service": "0.87.5",
+    "@types/node": "24.19.5",
+    "@types/react-dom": "19.3.0",
+    "oxfmt": "0.82.0",
+    "oxlint": "1.97.0",
+    "typescript": "6.0.3"
   },
   "engines": {
     "node": ">=24.15 <25"
   },
-  "packageManager": "pnpm@11.12.0+sha512.820a6fbd0d9f04c226638002aead1e45340a9139dd5dc077c1d83ef44aa2481c8eb6637b4c9aa696a3c7e35ba818e49cf27213e5f2b91138d09b7a3e26e898ba"
+  "packageManager": "pnpm@12.28.0+sha512.1dbe73bc3b975a92803cb58b5e65e761ac22e60990e6bc5b5d89b73df616eec74aaee5f83290ddd628fec2988fe869fbfb88117f68a2c86c5d125bdab7321369"
 }

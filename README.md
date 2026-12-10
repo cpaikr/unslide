@@ -25,7 +25,7 @@ allowBuilds:
 
 ```sh
 pnpm add unslide
-pnpm dlx playwright@1.61.1 install chromium
+pnpm dlx playwright@1.65.2 install chromium
 ```
 
 Initialize a report project:

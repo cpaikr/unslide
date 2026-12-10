@@ -17,6 +17,7 @@ const repositoryManifest = JSON.parse(
 ) as {
   name: string;
   version: string;
+  dependencies: Record<string, string>;
 };
 
 function shellQuote(value: string): string {
@@ -62,7 +63,13 @@ async function pdfContract(bytes: Uint8Array) {
       .join(" ");
     const annotations = await page.getAnnotations();
     const outline = await document.getOutline();
-    const markInfo = await document.getMarkInfo();
+    // PDF.js 6.5 resolves MarkInfo as a Map at runtime although its types still
+    // declare a plain object; accept both shapes.
+    const markInfo: unknown = await document.getMarkInfo();
+    const marked =
+      markInfo instanceof Map
+        ? markInfo.get("Marked")
+        : (markInfo as { Marked?: boolean } | null)?.Marked;
     const structure = await page.getStructTree();
     return {
       pageCount: document.numPages,
@@ -73,7 +80,7 @@ async function pdfContract(bytes: Uint8Array) {
       creator: info.Creator,
       producer: info.Producer,
       hasStructTree: (metadata as typeof metadata & { hasStructTree?: boolean }).hasStructTree,
-      marked: markInfo?.Marked,
+      marked,
       outline: outline?.map((item) => item.title) ?? [],
       text,
       links: annotations.flatMap((annotation) =>
@@ -179,9 +186,10 @@ test(
         "./schema/unslide.json",
         "./support.md",
       ]);
-      assert.equal(installedManifest.dependencies["pdfjs-dist"], "6.1.200");
-      assert.equal(installedManifest.dependencies["@napi-rs/canvas"], "1.0.2");
-      assert.equal(installedManifest.dependencies.effect, "4.0.0-beta.97");
+      for (const name of ["pdfjs-dist", "@napi-rs/canvas", "effect"]) {
+        assert.ok(repositoryManifest.dependencies[name], `${name} must be pinned in package.json`);
+        assert.equal(installedManifest.dependencies[name], repositoryManifest.dependencies[name]);
+      }
 
       const help = await runConsumerCli(consumerRoot, ["--help"]);
       assert.match(String(help.bin), /\/bin\/unslide\.mjs$/);

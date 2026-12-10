@@ -83,8 +83,8 @@ a toy page or an internal API test.
 Unslide does not provide:
 
 - automatic pagination, content redistribution, or fit repair;
-- presentation controls, animations, delayed client rendering, or slide
-  navigation;
+- animations, delayed client rendering, or presentation behavior beyond the
+  optional built-in viewer;
 - a drag-and-drop editor;
 - a finance-specific or universal report-data model;
 - business calculation or provenance infrastructure;
@@ -106,6 +106,12 @@ PDF is derived from canonical HTML through the supported Chromium pipeline and
 inspected from the produced PDF. [D4](docs/decisions/0004-html-first-pdf-export.md)
 records the print and validation contract.
 
+An optional built-in viewer presents the same HTML one page at a time with
+keyboard navigation and typed notes that can be copied or downloaded for
+agents and, in a later stage, saved into the file.
+[D7](docs/decisions/0007-built-in-presentation-viewer.md) records its scope;
+viewer UI and notes never reach print, capture, or PDF.
+
 Stable behavior is distributed as the public `unslide` npm package. The
 package remains 0.x until independent consumers justify a 1.0 compatibility
 promise. Optional visual recipes may be distributed only as editable,
@@ -119,6 +125,7 @@ report-owned source.
 | Additional source adapters         | A second real generator implements the artifact protocol and reveals which behavior actually varies. Evaluation notes: [authoring without mandatory React](docs/research/authoring-without-react.md).                                                              |
 | Mixed PDF geometry                 | A real mixed-size report exists and the canonical Chromium version has integration evidence for a reliable path.                                                                                                                                                   |
 | Agent skill or session integration | Two independent consumer repositories each require manual orientation in multiple sessions after using no-args output and command help. Session hooks additionally require evidence that live state is necessary; session-end capture requires a privacy decision. |
+| Viewer drawing or audio recording  | A real meeting need asks for freehand marks or recorded audio that typed notes cannot cover, and the storage and file-size cost is decided. Audio recording is a named future interest.                                                                            |
 | Unslide-owned browser installer    | Multiple supported environments or package-manager workflows show recurring failure with the pinned Playwright installation command.                                                                                                                               |
 
 A deferred capability is not current scope until its evidence gate is met and

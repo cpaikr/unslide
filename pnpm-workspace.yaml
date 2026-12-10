@@ -3,4 +3,4 @@ allowBuilds:
   esbuild: true
   msgpackr-extract: false
 minimumReleaseAgeExclude:
-  - "@effect/language-service@0.87.0"
+  - "@types/node@24.19.5"

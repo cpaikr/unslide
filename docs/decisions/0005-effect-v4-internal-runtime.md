@@ -20,13 +20,14 @@ we expect to keep.
 
 ## Decision
 
-Adopt Effect v4 for Unslide's internal operational runtime. Use the exact
-versions `effect@4.0.0-beta.97` and
-`@effect/platform-node-shared@4.0.0-beta.97`; do not use Effect v3 as a bridge.
+Adopt Effect v4 for Unslide's internal operational runtime; do not use Effect
+v3 as a bridge. Adoption started on the exact beta `4.0.0-beta.97`. Now that v4
+is stable, use the exact stable versions `effect@4.2.1` and
+`@effect/platform-node-shared@4.2.1`.
 
 The adoption follows these constraints:
 
-- Pin `effect` and every v4 runtime-family package to the same exact beta
+- Pin `effect` and every v4 runtime-family package to the same exact
   version. Pin independently versioned Effect development tools exactly too.
   Upgrade only in a deliberate change that reruns the full validation and
   clean-consumer workflow.
@@ -94,7 +95,6 @@ Costs:
 
 ## Revisit When
 
-Revisit the exact version when v4 reaches a stable release or a required beta
-upgrade is proposed. Revisit the public boundary only if a real consumer needs
+Revisit the exact version when a deliberate upgrade is proposed. Revisit the public boundary only if a real consumer needs
 to compose directly with Effect. Revisit an unstable module only when a
 concrete feature cannot be implemented credibly with the top-level v4 APIs.

@@ -1,0 +1,6 @@
+version = 1
+profiles = ["dev"]
+
+[[direct]]
+name = "impeccable"
+source = "pbakaus/impeccable"
