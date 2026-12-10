@@ -22,9 +22,12 @@ Marp, Shower), so the viewer must be built against protocol page markers.
 ## Decision
 
 Unslide provides an optional presentation viewer that a report places in its
-own document as a packaged React component. Scaffolded reports include it by
-default; a report may remove it. The renderer still injects nothing, so D3's
-ownership boundary holds: the report chooses to carry the viewer.
+own document. The viewer is a self-contained browser script; because the React
+authoring module serializes static markup and nothing hydrates, the packaged
+React component is only a wrapper that emits that script. Scaffolded reports
+include it by default; a report may remove it. The renderer still injects
+nothing, so D3's ownership boundary holds: the report chooses to carry the
+viewer.
 
 The viewer:
 
@@ -35,15 +38,21 @@ The viewer:
   report CSS or geometry;
 - uses keyboard navigation (next, previous, first, last, fullscreen, exit) on
   one screen; no presenter window;
-- lets the reader place, edit, move, and delete typed text notes on the current
-  page;
-- autosaves notes in browser storage keyed by document and page ID, and writes
-  them into the HTML file itself on explicit save (Ctrl+S) through the
-  browser's file-save permission;
-- stores persisted notes as a nonvisual, machine-readable JSON block keyed by
-  page ID, so coding agents and tooling can read them from the file; and
-- copies all notes to the clipboard as plain text grouped by page with one
-  button, for pasting into email, chat, or an agent prompt.
+- lets the reader place, edit, and delete typed text notes on the current
+  page, each recording a text snippet from the element under it so a note says
+  what it refers to;
+- autosaves notes in browser storage keyed by a stable document ID that the
+  report supplies and by page ID, so notes re-attach after a rebuild;
+- keeps notes in one versioned, machine-readable JSON format keyed by page ID;
+  and
+- copies all notes to the clipboard as plain text grouped by page, or downloads
+  them as a JSON file, for pasting into email, chat, or an agent prompt.
+
+Delivery has two stages. The first ships everything above. The second writes
+notes into the HTML file itself on explicit save (Ctrl+S): the reader grants
+read-write access to the file, and the viewer replaces only the embedded notes
+block in the file's own text. The second stage starts after the first has been
+used in real meetings and a single portable file is still wanted.
 
 Viewer UI and notes are screen-only. They never appear in print media, so PDF
 export and HTML capture are unchanged whether or not the viewer is present.
@@ -53,20 +62,26 @@ export and HTML capture are unchanged whether or not the viewer is present.
 Benefits:
 
 - One file serves review, presentation, and meeting notes.
-- Notes saved into the HTML are durable, portable, and readable by agents
-  without browser access.
+- Notes reach agents as text or JSON with enough context to act on, and after
+  the second stage from the HTML file without browser access.
+- Notes in browser storage survive a rebuild that keeps document and page IDs.
 - Capture, export, and the protocol's page model are unaffected.
 
 Costs:
 
 - Unslide now ships client-side behavior and screen UI, which it previously
   avoided entirely. The viewer's own styling must stay isolated from report
-  styles in both directions.
-- Saving into the file depends on Chrome's file-save API; the first save in a
-  session asks the reader to choose the file. Other browsers keep notes only in
-  browser storage.
-- The artifact gains an optional annotations block that the protocol must
-  define and validation must tolerate.
+  styles in both directions, and the package build must produce a browser
+  script.
+- Showing one page without restyling the report may require a report to meet a
+  layout constraint, which the protocol must then state.
+- Saving into the file depends on Chrome's file access API; the first save in a
+  session asks the reader to choose the file. Other browsers keep notes in
+  browser storage and export them by copy or download.
+- A rebuild replaces the HTML file and drops notes embedded in it. Only browser
+  storage and exported notes outlive a rebuild.
+- The artifact gains an optional notes block that the protocol must define and
+  validation must tolerate.
 
 ## Rejected Alternatives
 
@@ -78,9 +93,17 @@ Costs:
 - Freehand pen, highlighter, or laser pointer in the first version. Not
   requested; typed notes cover the need.
 - Notes that disappear on close. The user wants notes kept without effort.
+- Saving by serializing the live document, or by carrying the original source
+  text inside the document. The first does not reproduce the original bytes;
+  the second doubles a file that already inlines its assets.
+- Carrying embedded notes forward in `unslide build`. A build would then depend
+  on its previous output.
+- A document identity derived from the build or the file path. The first
+  changes on every build; the second collides between copies.
 
 ## Revisit When
 
 Revisit freehand drawing or audio recording when a real meeting need asks for
-it; audio is a named future interest. Revisit the save mechanism if notes must
-survive outside Chrome or be merged from several readers.
+it; audio is a named future interest. Drop the in-file save stage if JSON
+download proves sufficient in meeting use. Revisit the save mechanism if notes
+must survive outside Chrome or be merged from several readers.
