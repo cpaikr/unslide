@@ -113,9 +113,10 @@ agents and, in a later stage, saved into the file.
 viewer UI and notes never reach print, capture, or PDF.
 
 Stable behavior is distributed as the `unslide` package tarball attached to
-public GitHub Releases ([D8](docs/decisions/0008-github-release-distribution.md));
-the npm registry receives no new versions. The package remains 0.x until independent consumers justify a 1.0 compatibility
-promise. Optional visual recipes may be distributed only as editable,
+public GitHub Releases
+([D8](docs/decisions/0008-github-release-distribution.md)); the npm registry
+receives no new versions. The package remains 0.x until independent consumers
+justify a 1.0 compatibility promise. Optional visual recipes may be distributed only as editable,
 report-owned source.
 
 ## Deferred Capability Gates

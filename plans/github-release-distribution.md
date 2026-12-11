@@ -16,9 +16,9 @@ by its release URL. The npm registry and Release Please are retired.
   manual-dispatch `release.yml`, `unslide --version`, the private package
   manifest, removal of Release Please, and the README install path and release
   runbook.
-- No GitHub Release carries a tarball yet. The v0.1.0 and v0.1.1 Releases were
-  created by Release Please without assets, and npm 0.1.0 and 0.1.1 stay as
-  published.
+- No GitHub Release carries a tarball yet. Release Please created the v0.1.1
+  Release without assets, v0.1.0 has only a tag, and npm 0.1.0 and 0.1.1 stay
+  as published.
 - Not exercised before merge: a dispatched candidate run, a real publication,
   and installation from a real release URL.
 

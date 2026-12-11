@@ -54,8 +54,8 @@ upgrading means installing the newer release URL.
   integrity.
 - npm versions 0.1.0 and 0.1.1 stay published and unchanged. The registry
   receives no further versions.
-- The GitHub Releases for v0.1.0 and v0.1.1 have no tarball assets; the first
-  release from this pipeline is the first one installable by URL.
+- The v0.1.1 GitHub Release has no tarball asset and v0.1.0 has only a tag;
+  the first release from this pipeline is the first one installable by URL.
 - Releases need no npm account, OIDC trust, or repository secret; the final
   workflow job uses the workflow token with `contents: write`.
 - Checksums detect corruption against the published manifest; they do not

@@ -59,21 +59,27 @@ migration notes for breaks. Never move a tag or reuse a published version.
    `chore: release 0.1.2`, and merge it after CI passes.
 3. Wait for the push-triggered **CI** run on `main` to succeed for the merge
    commit. The release workflow refuses a tag without that evidence.
-4. Tag that exact commit and push only the tag:
+4. Resolve the tag for the current `main` commit, then create and push it only
+   if the tag is absent and CI succeeded for that commit:
 
    ```sh
-   set -eu
    git fetch origin main --tags
    SOURCE_SHA="$(git rev-parse origin/main)"
    VERSION="$(git show "$SOURCE_SHA:package.json" | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>console.log(JSON.parse(d).version))')"
    SOURCE_TAG="v$VERSION"
-   test -z "$(git ls-remote --refs origin "refs/tags/$SOURCE_TAG")"
-   gh run list --repo cpaikr/unslide --workflow ci.yml --branch main --event push --commit "$SOURCE_SHA" --status success --json databaseId --jq 'length' | grep -qv '^0$'
-   git tag "$SOURCE_TAG" "$SOURCE_SHA"
-   git push origin "refs/tags/$SOURCE_TAG"
+   echo "$SOURCE_TAG -> $SOURCE_SHA"
    ```
 
-   A failed remote lookup is not evidence that a tag is unused.
+   ```sh
+   git ls-remote --exit-code --refs origin "refs/tags/$SOURCE_TAG"; test $? -eq 2 &&
+     CI_RUNS="$(gh run list --repo cpaikr/unslide --workflow ci.yml --branch main --event push --commit "$SOURCE_SHA" --status success --json databaseId --jq length)" &&
+     test "$CI_RUNS" -gt 0 &&
+     git tag "$SOURCE_TAG" "$SOURCE_SHA" &&
+     git push origin "refs/tags/$SOURCE_TAG"
+   ```
+
+   `git ls-remote --exit-code` returns 2 only when the remote answered and has
+   no such tag; any lookup or CI-query failure stops the chain before tagging.
 
 5. Dispatch the release with the existing tag; tag creation alone publishes
    nothing:
@@ -117,6 +123,10 @@ setting. The release operator owns failures:
   tag. An infrastructure failure may rerun unchanged source.
 - An interrupted upload leaves a draft. Rerun the failed jobs to reuse the same
   bundle; existing assets must match byte for byte before missing ones upload.
+  The `unslide-release` workflow artifact expires after 14 days; after that, a
+  new dispatch rebuilds the bundle and succeeds only if the rebuilt bytes match
+  the draft. Otherwise delete the unpublished draft deliberately or prepare a
+  new version.
 - If a rebuilt bundle differs from an existing draft, stop and inspect it.
   Prefer rerunning from the original artifact or preparing a new version; do
   not move the tag.
@@ -135,6 +145,6 @@ node scripts/release-bundle.mjs assemble .tmp/release
 node scripts/release-bundle.mjs certify .tmp/release
 ```
 
-`assemble` needs an empty directory and records the current `HEAD` as the
-source commit. Release tests in `tests/release.test.tsx` use temporary files
+`assemble` needs an empty directory and unmodified tracked files, and records
+the current `HEAD` as the source commit. Release tests in `tests/release.test.tsx` use temporary files
 and fake GitHub responses; they never publish or touch remote tags.
