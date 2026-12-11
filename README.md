@@ -12,8 +12,24 @@ design system.
 
 ## Install
 
-Unslide currently supports pnpm projects in the environment documented by the
-[delivery contract](docs/SUPPORT.md). Configure pnpm before installation:
+Unslide is installed per project from a package tarball attached to its
+[GitHub Releases](https://github.com/cpaikr/unslide/releases). It is not
+published to the npm registry; the registry's 0.1.0 and 0.1.1 are earlier
+versions that receive no updates. GitHub Releases for v0.1.0 and v0.1.1 carry
+no tarball, so if no release lists an `unslide-<version>.tgz` asset, no
+installable release exists yet.
+
+### Prerequisites
+
+- Node.js 24.15 or newer within Node 24.
+- pnpm, configured as below. The verified environment is listed in the
+  [delivery contract](docs/SUPPORT.md); other platforms and package managers are
+  not claimed.
+- `curl` and `shasum` (or `sha256sum`) to check the download.
+- Network access to GitHub for the tarball and to the npm registry, which still
+  serves Unslide's dependencies.
+
+Configure pnpm in the project before installation:
 
 ```yaml
 # pnpm-workspace.yaml
@@ -23,10 +39,51 @@ allowBuilds:
   msgpackr-extract: false
 ```
 
+### Download, verify, and install
+
+Choose a release and set `VERSION` to its number without the `v`. Download the
+tarball and `SHA256SUMS` from that release and check the digest:
+
 ```sh
-pnpm add unslide
+VERSION=x.y.z
+BASE="https://github.com/cpaikr/unslide/releases/download/v$VERSION"
+curl -fsSLO "$BASE/unslide-$VERSION.tgz"
+curl -fsSLO "$BASE/SHA256SUMS"
+shasum -a 256 -c SHA256SUMS
+```
+
+On Linux, `sha256sum -c SHA256SUMS` is equivalent. Stop if the check does not
+print `OK`. Then add the same release URL as a development dependency and
+install the package-matched browser:
+
+```sh
+pnpm add -D "$BASE/unslide-$VERSION.tgz"
 pnpm dlx playwright@1.65.2 install chromium
 ```
+
+pnpm records the URL and the tarball's integrity in `pnpm-lock.yaml`, so later
+installs fail if the published bytes change. The downloaded files can then be
+deleted. `npm install --save-dev "$BASE/unslide-$VERSION.tgz"` installs the same
+tarball, but release verification covers only pnpm.
+
+### Run and verify
+
+The package installs the `unslide` command into the project's
+`node_modules/.bin`; run it with `pnpm exec`, which needs no `PATH` change.
+Confirm that the reported version matches the release you selected:
+
+```sh
+pnpm exec unslide --version
+pnpm exec unslide --help
+```
+
+### Upgrade
+
+Read the release notes of the newer version, repeat the download and checksum
+steps with its `VERSION`, and run `pnpm add -D` with its URL. Before 1.0, a
+minor version may break public contracts and names its migration steps.
+
+## First Report
 
 Initialize a report project:
 
@@ -153,6 +210,7 @@ current operational codes are `project-not-found`,
 `browser-not-installed`, and `command-failed`. Usage errors use
 `code: usage` with exit 2.
 
+`unslide --version` prints the installed package name and version.
 Top-level and per-command `--help` are noninteractive. Unknown flags and extra
 values still fail when combined with help; help bypasses only missing required
 values. Commands returned in `help` are complete and should be run as

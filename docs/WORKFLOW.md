@@ -114,6 +114,9 @@ source. After changing local package source, run `pnpm run build:package` before
 executing through the link, or pack and install a fresh tarball as above.
 Production commands do not attempt linked-build freshness detection.
 
-The adoption tests automate this path. Architecture and publication behavior
+The adoption test automates this path through the release bundle:
+`node scripts/release-bundle.mjs assemble <empty-directory>` packs the tarball
+with its checksum and manifest, and `certify <directory>` installs it in a
+clean consumer, exactly as the release workflow does. Architecture and publication behavior
 belong in [ARCHITECTURE.md](../ARCHITECTURE.md); release operations belong in
 [Release](RELEASE.md).

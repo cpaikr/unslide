@@ -96,9 +96,10 @@ Configuration selects source and derived-artifact paths only. The schema and
 loader reject unknown fields, unsafe paths, and source/output overlap; they do
 not model visual design.
 
-The package is distributed as `unslide`. Release rationale belongs to
-[D6](docs/decisions/0006-public-npm-distribution.md), and operational publishing
-belongs to [docs/RELEASE.md](docs/RELEASE.md).
+The package `unslide` is distributed as an npm-format tarball attached to
+GitHub Releases, not through the npm registry. Release rationale belongs to
+[D8](docs/decisions/0008-github-release-distribution.md), and operational
+publishing belongs to [docs/RELEASE.md](docs/RELEASE.md).
 
 ## Publication Model
 
@@ -155,5 +156,6 @@ when possible, and retains recovery staging when rollback cannot finish.
 - [D3 — Headless artifact protocol and author-owned design](docs/decisions/0003-headless-artifact-protocol.md)
 - [D4 — HTML-first PDF export](docs/decisions/0004-html-first-pdf-export.md)
 - [D5 — Effect v4 internal runtime](docs/decisions/0005-effect-v4-internal-runtime.md)
-- [D6 — Public npm distribution](docs/decisions/0006-public-npm-distribution.md)
+- [D6 — Public npm distribution](docs/decisions/0006-public-npm-distribution.md) (superseded by D8)
 - [D7 — Built-in presentation viewer](docs/decisions/0007-built-in-presentation-viewer.md)
+- [D8 — GitHub Release distribution](docs/decisions/0008-github-release-distribution.md)

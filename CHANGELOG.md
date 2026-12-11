@@ -1,5 +1,7 @@
 # Changelog
 
+Notes for releases after 0.1.1 are the generated notes on [GitHub Releases](https://github.com/cpaikr/unslide/releases).
+
 ## [0.1.1](https://github.com/sjunepark/unslide/compare/v0.1.0...v0.1.1) (2026-07-28)
 
 
