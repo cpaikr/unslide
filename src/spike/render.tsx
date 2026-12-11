@@ -1,6 +1,6 @@
 import { dirname, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { readTextAsset } from "unslide/react";
+import { PresentationViewer, readTextAsset } from "unslide/react";
 import { spikeReportData } from "./data.js";
 import { SpikeReport } from "./report.js";
 
@@ -18,6 +18,7 @@ export default (
     </head>
     <body>
       <SpikeReport data={spikeReportData} />
+      <PresentationViewer documentId="e5ff3730-3522-4d75-87eb-7e3dea62c715" />
     </body>
   </html>
 );

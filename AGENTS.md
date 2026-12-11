@@ -29,6 +29,8 @@ Before writing Effect code, run `effect-solutions list`, then `effect-solutions 
   owns only nonvisual build, validation, capture, and export behavior.
 - Keep browser automation in development tooling, caller calculations and
   domain models outside Unslide, and project configuration nonvisual.
+- Use the `impeccable` skill for all interface and visual design work,
+  including viewer UI and report design, from first draft through polish.
 - Require repeated report evidence before adding reusable concepts. New
   adapters or plugin seams require two proven implementations.
 

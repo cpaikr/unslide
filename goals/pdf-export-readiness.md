@@ -6,7 +6,7 @@ throughout the product contract.
 
 ## State
 
-Status: complete. [PR #9](https://github.com/sjunepark/unslide/pull/9) carries
+Status: complete. [PR #9](https://github.com/cpaikr/unslide/pull/9) carries
 the implementation and delivery record.
 
 Included scope is the print-only PDF-native regression, post-print bounded
@@ -43,7 +43,7 @@ renderer, and production CLI handling for stale linked builds were excluded.
   thread was replied to and resolved; the generic docstring-coverage suggestion
   was not applied because the change adds no public API and the repository
   documents non-obvious contracts rather than mechanical inner functions.
-- Issue [#8](https://github.com/sjunepark/unslide/issues/8) records the accepted
+- Issue [#8](https://github.com/cpaikr/unslide/issues/8) records the accepted
   boundaries and final evidence.
 
 ## Next Action

@@ -1,0 +1,185 @@
+{
+  "version": 1,
+  "records": [
+    {
+      "scope": "project",
+      "skill": "cleanup-branches",
+      "target": ".agents",
+      "sourceIdentity": "github:sjunepark/agent-scripts",
+      "treeHashAlgorithm": "tree-sha256-v3",
+      "treeHash": "7f6ef56c6b4eb10abf8c9e5dc0246bba85702eb373ebe53d2e4d8a40aa81ff02",
+      "recordedAt": "2026-12-10T16:53:39.406806Z"
+    },
+    {
+      "scope": "project",
+      "skill": "cleanup-projects",
+      "target": ".agents",
+      "sourceIdentity": "github:sjunepark/agent-scripts",
+      "treeHashAlgorithm": "tree-sha256-v3",
+      "treeHash": "2a81c29d62f908a2ada1c880fdb987218f26bdac40fd9be3c68ad25725a9afef",
+      "recordedAt": "2026-12-10T16:53:39.406806Z"
+    },
+    {
+      "scope": "project",
+      "skill": "code-review",
+      "target": ".agents",
+      "sourceIdentity": "github:sjunepark/agent-scripts",
+      "treeHashAlgorithm": "tree-sha256-v3",
+      "treeHash": "44207ec17a5f51f239fc791985c97d323d9a134a7d7cd5463942a1aa6d539e08",
+      "recordedAt": "2026-12-10T16:53:39.406806Z"
+    },
+    {
+      "scope": "project",
+      "skill": "consult-mytech",
+      "target": ".agents",
+      "sourceIdentity": "github:sjunepark/mytech",
+      "treeHashAlgorithm": "tree-sha256-v3",
+      "treeHash": "1b194b85ccdf5d2cb2623ff732a85874393f417227c9fd91cd5eaa081c9c7013",
+      "recordedAt": "2026-12-10T16:53:39.406806Z"
+    },
+    {
+      "scope": "project",
+      "skill": "context7-cli",
+      "target": ".agents",
+      "sourceIdentity": "github:upstash/context7",
+      "treeHashAlgorithm": "tree-sha256-v3",
+      "treeHash": "c78451859f750d5c8e2d6b5a78ad63f25bf1229029cde6b4f5f20519cecbc933",
+      "recordedAt": "2026-12-10T16:53:39.406806Z"
+    },
+    {
+      "scope": "project",
+      "skill": "explore-repo",
+      "target": ".agents",
+      "sourceIdentity": "github:sjunepark/agent-scripts",
+      "treeHashAlgorithm": "tree-sha256-v3",
+      "treeHash": "86e0752366eaf7af2671d29a8e7b06a32a8dfbd889dc5249eb467bc8323f231c",
+      "recordedAt": "2026-12-10T16:53:39.406806Z"
+    },
+    {
+      "scope": "project",
+      "skill": "github-pr",
+      "target": ".agents",
+      "sourceIdentity": "github:sjunepark/agent-scripts",
+      "treeHashAlgorithm": "tree-sha256-v3",
+      "treeHash": "8e2e44a8d6a1a9688e4b58446f955aaa1e6218695fa640771eba4102b5541cad",
+      "recordedAt": "2026-12-10T16:53:39.406806Z"
+    },
+    {
+      "scope": "project",
+      "skill": "harmonize-docs",
+      "target": ".agents",
+      "sourceIdentity": "github:sjunepark/agent-scripts",
+      "treeHashAlgorithm": "tree-sha256-v3",
+      "treeHash": "17933fc1826d6e9c0a6a8994b90414310b8bc5aa8d8972887a1736aebd970897",
+      "recordedAt": "2026-12-10T16:53:39.406806Z"
+    },
+    {
+      "scope": "project",
+      "skill": "impeccable",
+      "target": ".agents",
+      "sourceIdentity": "github:pbakaus/impeccable",
+      "treeHashAlgorithm": "tree-sha256-v3",
+      "treeHash": "a539441d210ab6a2827170a17cef5ba7d7f347edf34de23b2d7c3d214f45d323",
+      "recordedAt": "2026-12-10T16:53:39.406806Z"
+    },
+    {
+      "scope": "project",
+      "skill": "merge-branch",
+      "target": ".agents",
+      "sourceIdentity": "github:sjunepark/agent-scripts",
+      "treeHashAlgorithm": "tree-sha256-v3",
+      "treeHash": "e1d2841f6c07baea07e501af74ea01bf215699c26aba4152f188cbc1d754a538",
+      "recordedAt": "2026-12-10T16:53:39.406806Z"
+    },
+    {
+      "scope": "project",
+      "skill": "cleanup-branches",
+      "target": ".claude",
+      "sourceIdentity": "github:sjunepark/agent-scripts",
+      "treeHashAlgorithm": "tree-sha256-v3",
+      "treeHash": "7f6ef56c6b4eb10abf8c9e5dc0246bba85702eb373ebe53d2e4d8a40aa81ff02",
+      "recordedAt": "2026-12-10T16:53:39.406806Z"
+    },
+    {
+      "scope": "project",
+      "skill": "cleanup-projects",
+      "target": ".claude",
+      "sourceIdentity": "github:sjunepark/agent-scripts",
+      "treeHashAlgorithm": "tree-sha256-v3",
+      "treeHash": "2a81c29d62f908a2ada1c880fdb987218f26bdac40fd9be3c68ad25725a9afef",
+      "recordedAt": "2026-12-10T16:53:39.406806Z"
+    },
+    {
+      "scope": "project",
+      "skill": "code-review",
+      "target": ".claude",
+      "sourceIdentity": "github:sjunepark/agent-scripts",
+      "treeHashAlgorithm": "tree-sha256-v3",
+      "treeHash": "44207ec17a5f51f239fc791985c97d323d9a134a7d7cd5463942a1aa6d539e08",
+      "recordedAt": "2026-12-10T16:53:39.406806Z"
+    },
+    {
+      "scope": "project",
+      "skill": "consult-mytech",
+      "target": ".claude",
+      "sourceIdentity": "github:sjunepark/mytech",
+      "treeHashAlgorithm": "tree-sha256-v3",
+      "treeHash": "1b194b85ccdf5d2cb2623ff732a85874393f417227c9fd91cd5eaa081c9c7013",
+      "recordedAt": "2026-12-10T16:53:39.406806Z"
+    },
+    {
+      "scope": "project",
+      "skill": "context7-cli",
+      "target": ".claude",
+      "sourceIdentity": "github:upstash/context7",
+      "treeHashAlgorithm": "tree-sha256-v3",
+      "treeHash": "c78451859f750d5c8e2d6b5a78ad63f25bf1229029cde6b4f5f20519cecbc933",
+      "recordedAt": "2026-12-10T16:53:39.406806Z"
+    },
+    {
+      "scope": "project",
+      "skill": "explore-repo",
+      "target": ".claude",
+      "sourceIdentity": "github:sjunepark/agent-scripts",
+      "treeHashAlgorithm": "tree-sha256-v3",
+      "treeHash": "86e0752366eaf7af2671d29a8e7b06a32a8dfbd889dc5249eb467bc8323f231c",
+      "recordedAt": "2026-12-10T16:53:39.406806Z"
+    },
+    {
+      "scope": "project",
+      "skill": "github-pr",
+      "target": ".claude",
+      "sourceIdentity": "github:sjunepark/agent-scripts",
+      "treeHashAlgorithm": "tree-sha256-v3",
+      "treeHash": "8e2e44a8d6a1a9688e4b58446f955aaa1e6218695fa640771eba4102b5541cad",
+      "recordedAt": "2026-12-10T16:53:39.406806Z"
+    },
+    {
+      "scope": "project",
+      "skill": "harmonize-docs",
+      "target": ".claude",
+      "sourceIdentity": "github:sjunepark/agent-scripts",
+      "treeHashAlgorithm": "tree-sha256-v3",
+      "treeHash": "17933fc1826d6e9c0a6a8994b90414310b8bc5aa8d8972887a1736aebd970897",
+      "recordedAt": "2026-12-10T16:53:39.406806Z"
+    },
+    {
+      "scope": "project",
+      "skill": "impeccable",
+      "target": ".claude",
+      "sourceIdentity": "github:pbakaus/impeccable",
+      "treeHashAlgorithm": "tree-sha256-v3",
+      "treeHash": "a539441d210ab6a2827170a17cef5ba7d7f347edf34de23b2d7c3d214f45d323",
+      "recordedAt": "2026-12-10T16:53:39.406806Z"
+    },
+    {
+      "scope": "project",
+      "skill": "merge-branch",
+      "target": ".claude",
+      "sourceIdentity": "github:sjunepark/agent-scripts",
+      "treeHashAlgorithm": "tree-sha256-v3",
+      "treeHash": "e1d2841f6c07baea07e501af74ea01bf215699c26aba4152f188cbc1d754a538",
+      "recordedAt": "2026-12-10T16:53:39.406806Z"
+    }
+  ]
+}

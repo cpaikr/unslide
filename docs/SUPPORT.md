@@ -1,20 +1,24 @@
 # Supported Delivery Contract
 
-This document records the verified `0.1.1` delivery boundary. It is narrower
+This document records the supported delivery boundary. It is narrower
 than what the underlying libraries may happen to support. `package.json` and
 the lockfile remain authoritative for dependency pins.
 
 ## Reference Environment
 
-| Component             | Verified release environment     |
-| --------------------- | -------------------------------- |
-| Host                  | macOS 26 on arm64                |
-| Node.js               | 24.15.0                          |
-| pnpm                  | 11.12.0                          |
-| Playwright            | 1.61.1                           |
-| Managed Chromium      | Chrome for Testing 149.0.7827.55 |
-| PDF parser/rasterizer | PDF.js 6.1.200                   |
-| Node canvas           | `@napi-rs/canvas` 1.0.2          |
+The table lists target pins. Support in this environment is claimed once a run
+there, including the repeated packed-consumer runs described under
+repeatability, confirms them.
+
+| Component             | Target release environment      |
+| --------------------- | ------------------------------- |
+| Host                  | macOS 26 on arm64               |
+| Node.js               | 24.15.0                         |
+| pnpm                  | 12.28.0                         |
+| Playwright            | 1.65.2                          |
+| Managed Chromium      | Chrome for Testing 159.0.8154.6 |
+| PDF parser/rasterizer | PDF.js 6.5.438                  |
+| Node canvas           | `@napi-rs/canvas` 1.2.1         |
 
 The package accepts Node.js 24.15 or newer within the Node 24 release line.
 Other operating systems, architectures, Node major versions, package managers,
@@ -23,22 +27,23 @@ browsers, PDF engines, and rasterizers are not currently claimed.
 Install the package-matched browser before capture or export:
 
 ```sh
-pnpm dlx playwright@1.61.1 install chromium
+pnpm dlx playwright@1.65.2 install chromium
 ```
 
 ## Supported Behavior
 
-| Area                | Contract                                                                                                                                       |
-| ------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| Authoring           | Complete report-owned React/TSX documents producing standalone HTML                                                                            |
-| Artifact            | Protocol v1 ordered unique page markers and static resource readiness                                                                          |
-| HTML capture        | One screen-media Chromium PNG per marked page                                                                                                  |
-| PDF export          | Chromium print media, bounded readiness for print-active static resources, authored common geometry, backgrounds, and no browser header/footer |
-| PDF validation      | Structural checks for a readable nonempty file, marker/page-count parity, authored/common geometry, and extractable text                       |
-| PDF inspection      | One ordered 96-DPI PNG per actual PDF page, using no HTML or browser state                                                                     |
-| Content exercised   | Local WOFF2, raster and SVG images, inline SVG, links, Korean and English text, and authored exact print-color adjustment                      |
-| Semantics exercised | Document title and language, heading outline, marked structure tree, and link annotation                                                       |
-| Publication         | Atomic HTML/PDF replacement and recoverable managed page-image replacement                                                                     |
+| Area                | Contract                                                                                                                                                                                                                  |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Authoring           | Complete report-owned React/TSX documents producing standalone HTML                                                                                                                                                       |
+| Artifact            | Protocol v1 ordered unique page markers and static resource readiness                                                                                                                                                     |
+| HTML capture        | One screen-media Chromium PNG per marked page                                                                                                                                                                             |
+| PDF export          | Chromium print media, bounded readiness for print-active static resources, authored common geometry, backgrounds, and no browser header/footer                                                                            |
+| PDF validation      | Structural checks for a readable nonempty file, marker/page-count parity, authored/common geometry, and extractable text                                                                                                  |
+| PDF inspection      | One ordered 96-DPI PNG per actual PDF page, using no HTML or browser state                                                                                                                                                |
+| Content exercised   | Local WOFF2, raster and SVG images, inline SVG, links, Korean and English text, and authored exact print-color adjustment                                                                                                 |
+| Semantics exercised | Document title and language, heading outline, marked structure tree, and link annotation                                                                                                                                  |
+| Publication         | Atomic HTML/PDF replacement and recoverable managed page-image replacement                                                                                                                                                |
+| Presentation viewer | Optional report-placed script exercised in the managed Chromium on `file://` HTML: activation, keyboard navigation, fit scaling, notes, browser-storage autosave, copy, and JSON download; inactive in capture and export |
 
 HTML remains canonical. One marked HTML page produces one PDF page, and all
 pages in a supported PDF share one geometry. Project configuration selects

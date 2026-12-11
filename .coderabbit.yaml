@@ -1,0 +1,10 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# Organization settings still apply; this file only narrows what is reviewed.
+inheritance: true
+reviews:
+  path_filters:
+    # Vendored agent skills installed by sjskills from their upstream sources;
+    # sjskills.toml and .sjskills/state.json record what is installed, and the
+    # copies push PRs past the file limit.
+    - "!.agents/skills/**"
+    - "!.claude/skills/**"

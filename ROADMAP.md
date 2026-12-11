@@ -2,11 +2,11 @@
 
 ## Current
 
-_None._
+- [Built-in presentation viewer](plans/presentation-viewer.md)
 
 ## Plans
 
-_None._
+- [Viewer in-file save](plans/viewer-in-file-save.md)
 
 ## Tasks
 

@@ -32,6 +32,8 @@ predictable.
 | PDF artifact        | A delivery output printed from canonical HTML, not a second renderer                           |
 | Inspection artifact | A disposable image rendered from the HTML or PDF target being judged                           |
 | Recipe              | Optional editable visual source; never a runtime requirement                                   |
+| Viewer              | Optional report-placed component that presents pages one at a time on screen                   |
+| Annotation          | A typed note a reader attaches to a page in the viewer, kept as nonvisual JSON                 |
 
 These terms describe behavior, not required React components, classes, or DOM
 structure.
@@ -111,6 +113,30 @@ Tagged output and outlines are useful defaults, not claims of PDF/UA or WCAG
 conformance. Exact environment, semantics, accessibility limits, repeatability,
 and deferred PDF features belong to the [support contract](SUPPORT.md).
 
+## Presentation Viewer
+
+A report may place the packaged viewer component in its document, and
+scaffolds include it by default. The viewer stays inactive until the reader
+presses its key or opens its URL fragment, then shows one marked page at a
+time scaled to the screen, navigates by keyboard, and lets the reader place,
+edit, and delete typed notes. Each note records a text snippet from the
+element under it. Notes autosave in browser storage under a report-supplied
+document ID and the page ID, so they survive a rebuild that keeps both IDs.
+Changing the document ID detaches existing notes; notes of a renamed or removed
+page are kept as unmatched. The reader copies all notes to the clipboard as
+plain text grouped by page, or downloads them as machine-readable JSON.
+Writing notes into the HTML file on explicit save is a later stage, planned in
+[viewer in-file save](../plans/viewer-in-file-save.md).
+
+The viewer never restyles report pages outside presentation mode, and report
+styles do not reach the viewer's shadow root. While presenting it transforms
+only the current page, which requires page ancestors without transforms,
+overflow clipping, or stacking contexts. Viewer UI and notes are screen-only,
+so capture and PDF export are the same with or without it. The
+[artifact protocol](PROTOCOL.md#presentation-viewer) owns the fragment,
+layout constraint, and notes format;
+[D7](decisions/0007-built-in-presentation-viewer.md) records the decision.
+
 ## Recipes and Continuing Scope
 
 Scaffolding may create removable report source and styling. A managed recipe
@@ -118,8 +144,8 @@ registry remains deferred until repeated adoption proves that one-time source
 is insufficient; any future design must preserve user ownership, modification
 safety, and an explicit conflict path.
 
-Automatic pagination, fit repair, visual editing, presentation behavior,
-business calculations, mandatory design systems, and speculative adapters
+Automatic pagination, fit repair, visual editing, presentation behavior
+beyond the optional viewer, business calculations, mandatory design systems, and speculative adapters
 remain outside the product boundary. [D3](decisions/0003-headless-artifact-protocol.md)
 records the rationale, and the
 [product scope](../PRODUCT.md#deferred-capability-gates) owns the evidence

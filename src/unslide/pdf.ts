@@ -428,12 +428,10 @@ export const exportHtmlPdf = Effect.fn("pdf.exportHtmlPdf")(function* (
       scoped(
         Effect.gen(function* () {
           yield* fs.makeDirectory(outputDirectory, { recursive: true });
-          const staging = yield* Effect.acquireRelease(
-            Effect.succeed({ cleanup: true }),
-            (state) =>
-              state.cleanup
-                ? fs.remove(stagingPath, { force: true }).pipe(Effect.orDie)
-                : Effect.void,
+          const staging = yield* Effect.acquireRelease(Effect.succeed({ cleanup: true }), (state) =>
+            state.cleanup
+              ? fs.remove(stagingPath, { force: true }).pipe(Effect.orDie)
+              : Effect.void,
           );
           yield* fs.writeFile(stagingPath, printed.bytes, { flag: "wx" });
           yield* fs.rename(stagingPath, outputPath);
