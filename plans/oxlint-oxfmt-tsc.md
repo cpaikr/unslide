@@ -9,7 +9,7 @@ checks enforced locally and through the existing CI validation path.
 ## Current state
 
 - This plan is complete and leaves the roadmap's current queue in pull request
-  [#12](https://github.com/sjunepark/unslide/pull/12).
+  [#12](https://github.com/cpaikr/unslide/pull/12).
 - Oxlint and Oxfmt are pinned and configured; Oxfmt has been applied across its
   owned repository scope, and the initial Oxlint findings are resolved without
   rule suppressions.

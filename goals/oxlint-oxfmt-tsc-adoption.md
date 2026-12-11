@@ -8,7 +8,7 @@ locally and in CI.
 
 Status: complete. The implementation and delivery evidence are recorded in
 [the adoption plan](../plans/oxlint-oxfmt-tsc.md) and pull request
-[#12](https://github.com/sjunepark/unslide/pull/12).
+[#12](https://github.com/cpaikr/unslide/pull/12).
 
 Included scope is pinned tool ownership and configuration, one composed local
 and CI command surface, repository-wide formatting and lint remediation, and
