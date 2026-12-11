@@ -872,6 +872,12 @@ test("saves merge by note ID, so another tab's changes during an edit survive", 
         },
         [storageKey, testNote("other", "From the second tab")] as const,
       );
+      // Chromium delivers another tab's storage write asynchronously, so wait
+      // until this tab can read it before saving again.
+      await first.page.waitForFunction(
+        (key) => /From the second tab/.test(window.localStorage.getItem(key) ?? ""),
+        storageKey,
+      );
       await first.page.keyboard.type(", continued");
       assert.deepEqual(storedTexts(await storedValue(first.page)), {
         alpha: ["Draft from the first tab, continued"],
@@ -893,6 +899,10 @@ test("saves merge by note ID, so another tab's changes during an edit survive", 
         delete file.pages.beta;
         window.localStorage.setItem(key, JSON.stringify(file));
       }, storageKey);
+      await first.page.waitForFunction(
+        (key) => !/From the second tab/.test(window.localStorage.getItem(key) ?? ""),
+        storageKey,
+      );
       await first.page.keyboard.press("n");
       await first.page.keyboard.type("Second draft");
       await first.page.keyboard.press("Escape");
@@ -922,6 +932,10 @@ test("a newer stored format pauses saving mid-edit, and saving resumes once it i
         storageKey,
         newer,
       ] as const);
+      await first.page.waitForFunction(
+        ([key, value]) => window.localStorage.getItem(key) === value,
+        [storageKey, newer] as const,
+      );
       await first.page.keyboard.type(", edited");
       assert.equal(await storedValue(first.page), newer, "the newer value is left unchanged");
       assert.match((await snapshot(first.page)).toast, /newer viewer/);
