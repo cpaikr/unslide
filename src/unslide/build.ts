@@ -1,3 +1,4 @@
+import { pathToFileURL } from "node:url";
 import { isValidElement } from "react";
 import { tsImport } from "tsx/esm/api";
 import { Effect } from "effect";
@@ -15,7 +16,12 @@ export const buildReport = Effect.fn("build.buildReport")(function* (report: Rep
   const context = { command: "build", path: report.sourcePath, report: report.name } as const;
   const entryModule = yield* withLogPhase(
     Effect.tryPromise({
-      try: () => tsImport(report.sourcePath, import.meta.url) as Promise<Record<string, unknown>>,
+      // A bare absolute path is not a portable ESM specifier: Windows drive letters parse as a URL
+      // scheme and "#" or "%" in a directory name are read as URL syntax.
+      try: () =>
+        tsImport(pathToFileURL(report.sourcePath).href, import.meta.url) as Promise<
+          Record<string, unknown>
+        >,
       catch: (cause) =>
         commandFailure(
           cause,
