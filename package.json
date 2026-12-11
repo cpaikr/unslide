@@ -1,6 +1,6 @@
 {
   "name": "unslide",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "private": true,
   "description": "Code-first tooling for explicit fixed-page HTML reports and structurally validated PDF output.",
   "keywords": [
