@@ -142,9 +142,17 @@ test(
       });
       const help = decode(outputs.help) as Record<string, unknown>;
       assert.match(String(help.bin), /[\\/]bin[\\/]unslide\.mjs$/);
+      // pnpm's bin shim may invoke the package through its virtual-store path;
+      // either way the usage must name this consumer's installed executable.
+      const usage = /^'(.+)' <command>$/.exec(String(help.usage));
+      assert.ok(usage, `Unexpected usage: ${String(help.usage)}`);
+      const usagePath = usage[1] as string;
+      assert.equal(help.usage, `${shellQuote(usagePath)} <command>`);
+      assert.ok(usagePath.startsWith(await realpath(consumerRoot)));
+      assert.match(usagePath, /[\\/]node_modules[\\/]unslide[\\/]bin[\\/]unslide\.mjs$/);
       assert.equal(
-        help.usage,
-        `${shellQuote(resolve(await realpath(consumerRoot), "node_modules/unslide/bin/unslide.mjs"))} <command>`,
+        await realpath(usagePath),
+        await realpath(resolve(installedPackage, "bin", "unslide.mjs")),
       );
       assert.match(outputs.home, /project-not-found/);
 
