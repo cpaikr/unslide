@@ -56,9 +56,13 @@ export function viewerScript(config: ViewerConfig): string {
   // inserts calls to a module-level `__name` helper into function bodies. The
   // serialized function has no module scope, so the wrapper supplies an
   // identity shim; `tsc` output never references it.
+  // `<` can only occur inside JSON strings, where `<` reads back as the
+  // same character but no longer looks like markup to the standalone
+  // writer's resource scan.
+  const configJson = JSON.stringify({ documentId: config.documentId }).replace(/</g, "\\u003c");
   return asciiOnly(
     escapeInlineScript(
-      `(() => {\nconst __name = (target) => target;\n(${viewerClient.toString()})(${JSON.stringify({ documentId: config.documentId })});\n})();`,
+      `(() => {\nconst __name = (target) => target;\n(${viewerClient.toString()})(${configJson});\n})();`,
     ),
   );
 }
@@ -103,14 +107,19 @@ export function viewerClient(config: ViewerConfig): void {
   // Page IDs are arbitrary strings such as "constructor" or "__proto__", so
   // notes live in a Map and exported objects have no prototype.
   let notes = new Map<string, ViewerNote[]>();
-  // True while the notes in memory may differ from storage (a failed or
-  // refused save), so they must not be replaced by a re-read.
-  let unsavedNotes = false;
-  let reloadPending = false;
+  // Local note changes not yet written, by note ID; null marks a deletion.
+  // Every save re-reads storage and applies these on top, so another tab's
+  // unrelated notes survive. Copy and download read `notes`, which already
+  // includes them, so a refused change is never lost from this tab.
+  const pendingChanges = new Map<string, { pageId: string; note: ViewerNote | null }>();
+  // A storage change arrived while a note was being edited; redraw on blur.
+  let redrawPending = false;
   let storageWarned = false;
-  // Set when storage holds notes this viewer cannot read but must not destroy.
-  let storageReadOnly = false;
+  // The last stored value warned about, so each save does not repeat it.
+  let warnedValue: string | null = null;
   let hintShown = false;
+  // Whether the last Tab press moved focus backward, for the focus guard.
+  let tabBackward = false;
 
   const css = `
 :host { display: contents !important; }
@@ -306,19 +315,40 @@ svg {
     );
   }
 
+  const isoTimestamp = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
+
+  /** A valid stored ISO 8601 UTC timestamp, or the fallback for a missing or malformed one. */
+  function timestamp(value: unknown, fallback: string): string {
+    return typeof value === "string" && isoTimestamp.test(value) && !Number.isNaN(Date.parse(value))
+      ? value
+      : fallback;
+  }
+
+  /** Warns once per stored value, since every save re-reads storage. */
+  function warnStored(raw: string, message: string): void {
+    if (warnedValue === raw) return;
+    warnedValue = raw;
+    console.warn(message);
+  }
+
+  type StoredNotes =
+    | { kind: "unavailable" }
+    | { kind: "incompatible" }
+    | { kind: "notes"; notes: Map<string, ViewerNote[]> };
+
   /**
-   * Returns stored notes, or null when storage is unavailable so the caller
-   * keeps the notes it already holds in memory.
+   * Reads storage as it is now. "incompatible" is a notes file of another
+   * format version, which must be left unchanged; an unreadable value reads
+   * as no notes and is replaced by the next save.
    */
-  function readNotes(): Map<string, ViewerNote[]> | null {
+  function readStored(): StoredNotes {
     let raw: string | null = null;
     try {
       raw = window.localStorage.getItem(storageKey);
     } catch {
-      return null;
+      return { kind: "unavailable" };
     }
-    storageReadOnly = false;
-    if (raw === null) return new Map();
+    if (raw === null) return { kind: "notes", notes: new Map() };
     let parsed: Partial<ViewerNotesFile> | null = null;
     try {
       parsed = JSON.parse(raw) as Partial<ViewerNotesFile>;
@@ -326,11 +356,11 @@ svg {
       parsed = null;
     }
     if (parsed?.format === "unslide-notes" && parsed.version !== 1) {
-      storageReadOnly = true;
-      console.warn(
+      warnStored(
+        raw,
         `Unslide viewer: stored notes under "${storageKey}" use notes format version ${String(parsed.version)}, which this viewer cannot read; they are left unchanged and new notes are not saved.`,
       );
-      return new Map();
+      return { kind: "incompatible" };
     }
     if (
       parsed?.format !== "unslide-notes" ||
@@ -338,11 +368,13 @@ svg {
       typeof parsed.pages !== "object" ||
       parsed.pages === null
     ) {
-      console.warn(
+      warnStored(
+        raw,
         `Unslide viewer: stored notes under "${storageKey}" are unreadable and were ignored; they will be replaced when a note is saved.`,
       );
-      return new Map();
+      return { kind: "notes", notes: new Map() };
     }
+    const loadedAt = new Date().toISOString();
     const pages = new Map<string, ViewerNote[]>();
     let dropped = 0;
     for (const [pageId, list] of Object.entries(parsed.pages)) {
@@ -358,17 +390,19 @@ svg {
         x: Math.min(1, Math.max(0, note.x)),
         y: Math.min(1, Math.max(0, note.y)),
         anchor: typeof note.anchor === "string" ? note.anchor : "",
-        createdAt: typeof note.createdAt === "string" ? note.createdAt : "",
-        updatedAt: typeof note.updatedAt === "string" ? note.updatedAt : "",
+        // Keep the note but give it a valid timestamp, so exports stay format v1.
+        createdAt: timestamp(note.createdAt, loadedAt),
+        updatedAt: timestamp(note.updatedAt, loadedAt),
       }));
       if (valid.length > 0) pages.set(pageId, valid);
     }
     if (dropped > 0) {
-      console.warn(
+      warnStored(
+        raw,
         `Unslide viewer: ${dropped} stored note entries under "${storageKey}" do not match notes format v1 and were ignored.`,
       );
     }
-    return pages;
+    return { kind: "notes", notes: pages };
   }
 
   function documentPageIds(): string[] {
@@ -413,17 +447,47 @@ svg {
     };
   }
 
-  function persist(): void {
-    if (storageReadOnly) {
-      unsavedNotes = true;
-      if (!storageWarned) {
-        storageWarned = true;
-        showToast(
-          "Notes from a newer viewer are stored here, so new notes are not saved. Copy or download them.",
-        );
-      }
+  /** Applies this tab's unsaved note changes by note ID on top of `base`. */
+  function withPendingChanges(base: Map<string, ViewerNote[]>): Map<string, ViewerNote[]> {
+    const merged = new Map(base);
+    for (const [id, { pageId, note }] of pendingChanges) {
+      const list = [...(merged.get(pageId) ?? [])];
+      const index = list.findIndex((candidate) => candidate.id === id);
+      if (note && index >= 0) list[index] = note;
+      else if (note) list.push(note);
+      else if (index >= 0) list.splice(index, 1);
+      if (list.length > 0) merged.set(pageId, list);
+      else merged.delete(pageId);
+    }
+    return merged;
+  }
+
+  function warnUnsaved(message: string): void {
+    if (storageWarned || !state) return;
+    storageWarned = true;
+    showToast(message);
+  }
+
+  /**
+   * Writes pending changes against storage as it is at this moment, so a
+   * stored value of another version is checked before it could be replaced or
+   * removed. Two tabs writing in the same instant can still race; storage
+   * offers no lock.
+   */
+  function savePending(): void {
+    const stored = readStored();
+    if (stored.kind === "unavailable") {
+      warnUnsaved("This browser is not keeping notes. Copy or download them before closing.");
       return;
     }
+    if (stored.kind === "incompatible") {
+      warnUnsaved(
+        "Notes from a newer viewer are stored here, so new notes are not saved. Copy or download them.",
+      );
+      return;
+    }
+    const merged = withPendingChanges(stored.notes);
+    notes = merged;
     try {
       const file = notesFile();
       if (Object.keys(file.pages).length === 0) {
@@ -431,21 +495,28 @@ svg {
       } else {
         window.localStorage.setItem(storageKey, JSON.stringify(file));
       }
-      unsavedNotes = false;
+      pendingChanges.clear();
+      storageWarned = false;
     } catch {
-      unsavedNotes = true;
-      if (!storageWarned) {
-        storageWarned = true;
-        showToast("This browser is not keeping notes. Copy or download them before closing.");
-      }
+      warnUnsaved("This browser is not keeping notes. Copy or download them before closing.");
     }
   }
 
-  /** Re-reads storage unless that would discard notes it does not hold. */
-  function reloadNotes(): void {
-    if (unsavedNotes) return;
-    const stored = readNotes();
-    if (stored) notes = stored;
+  /** Records one note's current state (or its deletion) and saves it. */
+  function saveNote(pageId: string, note: ViewerNote, removed = false): void {
+    pendingChanges.set(note.id, { pageId, note: removed ? null : note });
+    savePending();
+  }
+
+  /**
+   * Adopts storage as it is now, keeping this tab's unsaved changes on top,
+   * and retries them when storage accepts writes again.
+   */
+  function reconcileNotes(): void {
+    const stored = readStored();
+    if (stored.kind !== "notes") return;
+    notes = withPendingChanges(stored.notes);
+    if (pendingChanges.size > 0) savePending();
   }
 
   function notesText(): string {
@@ -455,7 +526,9 @@ svg {
       for (const note of savedNotes(pageId)) {
         const [first = "", ...rest] = note.text.trim().split(/\r?\n/);
         const prefix = note.anchor ? `near "${note.anchor}": ` : "";
-        lines.push(`- ${prefix}${first}`, ...rest.map((line) => `  ${line}`));
+        lines.push(`- ${prefix}${first}`);
+        // One push per line: spreading a long note could exceed argument limits.
+        for (const line of rest) lines.push(`  ${line}`);
       }
     }
     return `${lines.join("\n")}\n`;
@@ -539,12 +612,9 @@ svg {
     const reasons: string[] = [];
     if (style.position === "fixed" || style.position === "sticky")
       reasons.push(`position: ${style.position}`);
-    if (
-      style.zIndex !== "auto" &&
-      (style.position !== "static" || /flex|grid/.test(parentDisplay))
-    ) {
-      reasons.push(`z-index: ${style.zIndex}`);
-    }
+    // z-index applies to positioned boxes and to flex and grid items.
+    const zIndexApplies = style.position !== "static" || /flex|grid/.test(parentDisplay);
+    if (style.zIndex !== "auto" && zIndexApplies) reasons.push(`z-index: ${style.zIndex}`);
     if (Number(style.opacity) < 1) reasons.push(`opacity: ${style.opacity}`);
     if (style.filter !== "none") reasons.push("filter");
     if (style.backdropFilter && style.backdropFilter !== "none") reasons.push("backdrop-filter");
@@ -557,12 +627,41 @@ svg {
     if (style.containerType && style.containerType !== "normal") {
       reasons.push(`container-type: ${style.containerType}`);
     }
-    if (/transform|opacity|filter|perspective|translate|rotate|scale/.test(style.willChange)) {
+    // will-change on a property whose non-initial value creates a stacking
+    // context creates one now.
+    const stackingHints = willChangeStacking.filter((property) =>
+      property === "z-index" ? zIndexApplies : true,
+    );
+    if (
+      style.willChange
+        .split(",")
+        .some((token) => stackingHints.includes(token.trim().toLowerCase()))
+    ) {
       reasons.push(`will-change: ${style.willChange}`);
     }
     if (reasons.length > 0) problems.push(`creates a stacking context (${reasons.join(", ")})`);
     return problems;
   }
+
+  const willChangeStacking = [
+    "z-index",
+    "transform",
+    "translate",
+    "rotate",
+    "scale",
+    "perspective",
+    "opacity",
+    "filter",
+    "backdrop-filter",
+    "mix-blend-mode",
+    "isolation",
+    "clip-path",
+    "mask",
+    "mask-image",
+    "mask-border",
+    "contain",
+    "view-transition-name",
+  ];
 
   function warnAboutAncestors(pages: HTMLElement[]): void {
     const seen = new Set<Element>();
@@ -597,11 +696,17 @@ svg {
     const page = state.pages[state.index];
     if (!page) return;
     restorePageStyle(page, state.pageStyle);
+    // Viewer declarations are important so report `!important` rules cannot
+    // keep the page behind the backdrop or move it off the notes layer.
     // Position first: report offsets on a static page take effect only once it
     // is positioned, and the measurement must include them.
     if (getComputedStyle(page).position === "static")
-      page.style.setProperty("position", "relative");
-    page.style.setProperty("transform", "none");
+      page.style.setProperty("position", "relative", "important");
+    // The independent transform properties compose with `transform`, so the
+    // fit below must start from an untransformed box.
+    for (const property of ["transform", "translate", "rotate", "scale"]) {
+      page.style.setProperty(property, "none", "important");
+    }
     const box = page.getBoundingClientRect();
     const viewportWidth = document.documentElement.clientWidth;
     const viewportHeight = document.documentElement.clientHeight;
@@ -619,11 +724,12 @@ svg {
     const height = box.height * scale;
     const left = (viewportWidth - width) / 2;
     const top = (viewportHeight - height) / 2;
-    page.style.setProperty("z-index", String(zBackdrop + 1));
-    page.style.setProperty("transform-origin", "0 0");
+    page.style.setProperty("z-index", String(zBackdrop + 1), "important");
+    page.style.setProperty("transform-origin", "0 0", "important");
     page.style.setProperty(
       "transform",
       `translate(${left - box.left}px, ${top - box.top}px) scale(${scale})`,
+      "important",
     );
     Object.assign(state.notesLayer.style, {
       left: `${left}px`,
@@ -654,10 +760,10 @@ svg {
   }
 
   function removeNote(pageId: string, note: ViewerNote): void {
-    const remaining = (notes.get(pageId) ?? []).filter((candidate) => candidate !== note);
+    const remaining = (notes.get(pageId) ?? []).filter((candidate) => candidate.id !== note.id);
     if (remaining.length > 0) notes.set(pageId, remaining);
     else notes.delete(pageId);
-    persist();
+    saveNote(pageId, note, true);
   }
 
   function renderNotes(focusId?: string): void {
@@ -684,7 +790,7 @@ svg {
         note.text = textarea.value;
         note.updatedAt = new Date().toISOString();
         autosize(textarea);
-        persist();
+        saveNote(pageId, note);
       });
       textarea.addEventListener("keydown", (event) => {
         if (event.key === "Escape" || (event.key === "Enter" && (event.ctrlKey || event.metaKey))) {
@@ -698,9 +804,8 @@ svg {
           removeNote(pageId, note);
           element.remove();
         }
-        if (reloadPending) {
-          reloadPending = false;
-          reloadNotes();
+        if (redrawPending) {
+          redrawPending = false;
           renderNotes();
         }
       });
@@ -956,7 +1061,6 @@ svg {
       return;
     }
     warnAboutAncestors(pages);
-    reloadNotes();
 
     const host = document.createElement(hostTag);
     host.setAttribute("style", "display: contents");
@@ -1035,22 +1139,21 @@ svg {
     // Root scrolling is locked for the reader, but focus or script can still
     // scroll the document and move the page box that the transform targets.
     listen(window, "scroll", scheduleLayout);
-    // Another tab presenting the same report saved notes: adopt them so this
-    // tab's next save does not drop them. Wait while a note is being edited.
+    // Another tab changed the stored notes: adopt them now so exports are
+    // current and unsaved changes resume saving. Only the redraw waits while
+    // a note is being edited, so the editor keeps its focus and caret.
     listen(window, "storage", (event) => {
       if (!state || !(event instanceof StorageEvent) || event.key !== storageKey) return;
-      if (state.shadow.activeElement instanceof HTMLTextAreaElement) {
-        reloadPending = true;
-        return;
-      }
-      reloadNotes();
-      renderNotes();
+      reconcileNotes();
+      if (state.shadow.activeElement instanceof HTMLTextAreaElement) redrawPending = true;
+      else renderNotes();
     });
     listen(document, "fullscreenchange", () => {
       if (state && !document.fullscreenElement) state.enteredFullscreen = false;
       updateChrome();
       scheduleLayout();
     });
+    listen(document, "focusin", guardFocus);
     listen(document, "pointermove", wake);
     listen(document, "pointerdown", wake);
     listen(document, "dblclick", (event) => {
@@ -1070,12 +1173,53 @@ svg {
     if (document.readyState !== "complete") listen(window, "load", scheduleLayout);
     document.fonts.ready.then(scheduleLayout, () => undefined);
 
+    reconcileNotes();
     show(index);
     wake();
     if (!hintShown) {
       hintShown = true;
       showToast("Arrow keys move between pages. N adds a note. Esc exits.", 3200);
     }
+  }
+
+  const focusableSelector =
+    "a[href], area[href], button, input, select, textarea, iframe, summary, [tabindex], [contenteditable]";
+
+  function focusables(root: ParentNode): HTMLElement[] {
+    return Array.from(root.querySelectorAll<HTMLElement>(focusableSelector)).filter(
+      (element) =>
+        element.tabIndex >= 0 &&
+        !element.matches(":disabled") &&
+        element.getClientRects().length > 0,
+    );
+  }
+
+  /**
+   * Pages behind the backdrop stay in the tab order, because the viewer adds
+   * no attributes to report content. Focus that lands there moves on to the
+   * current page or the toolbar in the direction the reader was tabbing, so
+   * keys never reach hidden content and Escape still exits.
+   */
+  function guardFocus(event: Event): void {
+    if (!state || !(event.target instanceof Element)) return;
+    const target = event.target;
+    const page = state.pages[state.index];
+    if (!page || target === state.host || page.contains(target)) return;
+    const pageControls = focusables(page);
+    const toolbarControls = focusables(state.toolbar);
+    const ring = [...pageControls, ...toolbarControls];
+    const beforePage = Boolean(
+      target.compareDocumentPosition(page) & Node.DOCUMENT_POSITION_FOLLOWING,
+    );
+    const next = tabBackward
+      ? beforePage
+        ? ring[ring.length - 1]
+        : (pageControls[pageControls.length - 1] ?? ring[ring.length - 1])
+      : beforePage
+        ? ring[0]
+        : (toolbarControls[0] ?? ring[0]);
+    if (next) next.focus();
+    else if (target instanceof HTMLElement) target.blur();
   }
 
   function go(delta: number): void {
@@ -1131,6 +1275,7 @@ svg {
   }
 
   document.addEventListener("keydown", (event) => {
+    if (event.key === "Tab") tabBackward = event.shiftKey;
     if (event.defaultPrevented || event.isComposing) return;
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     const origin = event.composedPath()[0];

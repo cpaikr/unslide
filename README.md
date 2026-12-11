@@ -123,7 +123,8 @@ page ID, so they survive reloads and a rebuild that keeps both IDs. Changing
 the document ID detaches every note; renaming or removing a page moves its
 notes to an "unmatched page" group in copies and downloads. Saved notes stay in
 that browser profile and disappear if its site data is cleared; copy or
-download them to keep or share them. Printing, HTML capture, and PDF export
+download them to keep or share them. Several tabs can present the same report:
+each save merges by note, so notes added or deleted in another tab survive. Printing, HTML capture, and PDF export
 never show the viewer or notes. The viewer needs page ancestors without
 transforms, overflow clipping, or stacking contexts; the
 [protocol](docs/PROTOCOL.md#layout-constraint) lists the conditions, and the

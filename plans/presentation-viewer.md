@@ -60,9 +60,12 @@ Saving notes into the HTML file itself is the follow-on plan,
 - Scaling and isolation (settled by the spike): pages are never reparented and
   their layout boxes never change. While presenting, the viewer locks root
   scrolling, draws an opaque fixed backdrop from its shadow root, and sets on
-  the current page only inline `transform` (translate plus uniform scale from
-  its measured box to a centered fit, `transform-origin: 0 0`), a `z-index`
-  above the backdrop, and `position: relative` when the page is static. The
+  the current page only important inline `transform` (translate plus uniform
+  scale from its measured box to a centered fit, `transform-origin: 0 0`),
+  `translate`, `rotate`, and `scale` set to `none`, a `z-index` above the
+  backdrop, and `position: relative` when the page is static. A `focusin`
+  guard moves focus that reaches a page behind the backdrop on to the current
+  page or the toolbar; report content gets no attributes such as `inert`. The
   backdrop, the page, and the toolbar and notes layer share the root stacking
   context (backdrop, page, UI in that order) because the shadow host is
   `display: contents`. The `style` attribute of the page and of `<html>` is
@@ -80,9 +83,15 @@ Saving notes into the HTML file itself is the follow-on plan,
   the element under it. Coordinates alone do not tell an agent what a note
   refers to; the snippet does.
 - Persistence: autosave to `localStorage` key `unslide:notes:<documentId>`,
-  notes keyed by page ID. Unreadable values are replaced on the next save; a
-  stored object of another format version is left unchanged and new notes are
-  not saved; blocked storage keeps notes in memory with an on-screen warning.
+  notes keyed by page ID. Every save re-reads storage and applies this tab's
+  changes by note ID, so other tabs' additions and deletions survive; only the
+  redraw waits while a note is edited. Simultaneous writes from two tabs remain
+  a documented race (no locking). Unreadable values are replaced on the next
+  save; a stored object of another format version, checked on every save, is
+  left unchanged while changes stay in the tab for copy and download, and
+  saving resumes once it is removed; blocked storage keeps notes in memory with
+  an on-screen warning. Stored notes with missing or malformed timestamps are
+  kept with the read time.
 - Export: one viewer button (and a key) copies every note to the clipboard as
   plain text, ordered by page in DOM order, each group headed by page number
   and ID, each note with its anchor snippet, with brief confirmation. A second
@@ -135,7 +144,11 @@ laser pointer, presenter window, audio recording, annotations in PDF.
   navigating; notes surviving reload and a rebuild that keeps the IDs, and
   deletion; copied text and downloaded JSON listing every note in page order
   with anchors and an unmatched group; unreadable, newer-version, and blocked
-  storage; notes adopted across tabs; page IDs named like object properties;
+  storage; notes adopted across tabs; saves merging by note ID while another
+  tab adds, deletes, or writes a newer format mid-edit, and resuming once that
+  value is removed; timestamp repair; report `scale`, `rotate`, `translate`,
+  and `!important` rules on the page; focus kept off pages behind the
+  backdrop; a tag-shaped document ID; page IDs named like object properties;
   toolbar buttons; in-report fragment links leaving presentation mode; print
   media hiding viewer and notes and `beforeprint` exiting; ASCII-only script
   text; the ancestor warning; identical HTML capture and PDF-native page images with

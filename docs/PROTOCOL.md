@@ -75,8 +75,13 @@ behave as without it. The viewer does not change the page model above.
   URI-encoded page ID) at that page; an unknown ID opens the first page.
 - While presenting, the viewer replaces the fragment with
   `#present=<page-id>` for the current page through `history.replaceState`, so
-  a reload keeps position. Leaving restores the fragment that was present
-  before activation, or clears it.
+  a reload keeps position.
+- When the reader exits (Esc or the exit button), the viewer restores the
+  fragment that was present before activation, or clears it, and scrolls the
+  last shown page into view.
+- When the fragment changes to one that is not a presentation fragment, for
+  example through an in-report link or Back, the viewer exits, keeps the new
+  fragment, and scrolls to its target, so ordinary in-report links work.
 - `beforeprint` leaves presentation mode. Viewer UI and notes are also
   `display: none` in print media.
 
@@ -84,11 +89,16 @@ behave as without it. The viewer does not change the page model above.
 
 While presenting, pages stay where the report put them. The viewer sets inline
 `overflow: hidden` on `<html>`, covers the viewport with its own backdrop, and
-gives only the current page inline `transform` (a translation and uniform
-scale from its rendered box to a centered fit), `transform-origin`, a
+gives only the current page important inline declarations: `transform` (a
+translation and uniform scale from its rendered box to a centered fit),
+`translate`, `rotate`, and `scale` set to `none`, `transform-origin`, a
 `z-index` above the backdrop, and `position: relative` when the page is
-otherwise statically positioned. Leaving restores each changed `style`
-attribute exactly. Viewer UI and notes live in a shadow root, not in pages.
+otherwise statically positioned. Report rules on the page itself, including
+`!important` ones, therefore cannot move it off the viewer's fit. Leaving
+restores each changed `style` attribute exactly. Viewer UI and notes live in a
+shadow root, not in pages. Focus that reaches a page behind the backdrop moves
+on to the current page or the viewer toolbar; the viewer adds no attributes to
+report content.
 
 This works only when no ancestor of a marked page:
 
@@ -98,7 +108,7 @@ This works only when no ancestor of a marked page:
   are exempt); or
 - creates a stacking context, for example through `z-index` on a positioned or
   flex or grid item, `opacity` below 1, `filter`, `isolation: isolate`,
-  `contain`, or `will-change`.
+  `contain`, or `will-change` naming such a property.
 
 On activation the viewer names every such ancestor in one `console.warn`;
 affected pages may be hidden, clipped, or misplaced while presenting. A
@@ -145,6 +155,11 @@ Browser storage and the downloaded file hold the same JSON object:
 | `createdAt`  | ISO 8601 UTC creation time                                                                                   |
 | `updatedAt`  | ISO 8601 UTC time of the last text change                                                                    |
 
+A reader of this format should tolerate a stored note whose `createdAt` or
+`updatedAt` is missing or not an ISO 8601 UTC time: the viewer keeps such a
+note and substitutes the time it read storage, so everything it writes or
+exports carries valid timestamps.
+
 Each page's notes are listed in reading order: top to bottom, then left to
 right. A page ID in `pages` but not in `pageOrder` is unmatched: the page was
 removed or renamed since the note was written. The viewer keeps unmatched notes
@@ -152,11 +167,20 @@ and exports them after the document's pages.
 
 The viewer stores the object in `localStorage` under
 `unslide:notes:<documentId>`. Notes therefore re-attach after a rebuild that
-keeps the document ID and page IDs. An unreadable stored value is ignored with
-a console warning and replaced on the next save. A stored object with another
-`version` is left unchanged, and new notes are then not saved. When storage is
-unavailable, notes last only until the page is closed or reloaded. A tab
-that is presenting adopts notes another tab saves for the same document ID.
+keeps the document ID and page IDs. Every save re-reads the stored object and
+applies only this tab's changes to it, by note `id` (add or replace, or
+delete), so notes another tab added or deleted for the same document ID
+survive. A presenting tab also adopts another tab's saves when they arrive;
+while a note is being edited, only the redraw waits until editing ends. Two
+tabs saving in the same instant can still overwrite one another, since
+browser storage offers no lock.
+
+An unreadable stored value is ignored with a console warning and replaced on
+the next save. A stored object with another `version` is left unchanged: the
+check happens on every save, and changes are then kept in the tab, where Copy
+and Download still include them, and saved once the stored object is removed or
+readable again. When storage is unavailable, notes last only until the page is
+closed or reloaded.
 
 ## Public Surface
 

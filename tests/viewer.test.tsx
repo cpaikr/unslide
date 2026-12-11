@@ -41,6 +41,8 @@ figure[data-unslide-page] { top: 40px; left: 12px; }
 
 interface FixtureOptions {
   viewer?: boolean;
+  viewerDocumentId?: string;
+  extraCss?: string;
   alphaText?: string;
   wrapperStyle?: CSSProperties;
   pages?: Array<"alpha" | "beta" | "gamma">;
@@ -49,6 +51,8 @@ interface FixtureOptions {
 
 function Fixture({
   viewer = true,
+  viewerDocumentId = documentId,
+  extraCss = "",
   alphaText = "First page body",
   wrapperStyle,
   pages = ["alpha", "beta", "gamma"],
@@ -60,7 +64,7 @@ function Fixture({
         <meta charSet="utf-8" />
         <meta name="unslide-protocol" content="1" />
         <title>Viewer fixture</title>
-        <style>{styles}</style>
+        <style>{styles + extraCss}</style>
       </head>
       <body>
         <main style={wrapperStyle}>
@@ -88,7 +92,7 @@ function Fixture({
             </aside>
           ))}
         </main>
-        {viewer && <PresentationViewer documentId={documentId} />}
+        {viewer && <PresentationViewer documentId={viewerDocumentId} />}
       </body>
     </html>
   );
@@ -184,15 +188,73 @@ function documentMarkup(page: Page): Promise<string> {
   return page.evaluate(() => document.documentElement.outerHTML);
 }
 
+const storageKey = `unslide:notes:${documentId}`;
+
+function storedValue(page: Page): Promise<string | null> {
+  return page.evaluate((key) => window.localStorage.getItem(key), storageKey);
+}
+
+function storedTexts(value: string | null): Record<string, string[]> {
+  const file = JSON.parse(value ?? "null") as { pages: Record<string, Array<{ text: string }>> };
+  return Object.fromEntries(
+    Object.entries(file.pages).map(([pageId, list]) => [pageId, list.map((note) => note.text)]),
+  );
+}
+
+async function downloadedNotes(page: Page): Promise<{
+  pages: Record<string, Array<{ text: string; createdAt: string; updatedAt: string }>>;
+}> {
+  const downloadEvent = page.waitForEvent("download");
+  await page.keyboard.press("d");
+  const download = await downloadEvent;
+  return JSON.parse(await readFile(await download.path(), "utf8"));
+}
+
+function testNote(id: string, text: string) {
+  return {
+    id,
+    text,
+    x: 0.3,
+    y: 0.3,
+    anchor: "",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  };
+}
+
 test("emitted script escapes HTML parser terminators and wraps a serialized config", () => {
   const script = viewerScript({ documentId: "</script><!-- hostile" });
   assert.doesNotMatch(script, /<\/script/i);
   assert.doesNotMatch(script, /<!--/);
-  assert.match(script, /<\\\/script><\\!-- hostile/);
+  assert.match(script, /\\u003c\/script>\\u003c!-- hostile/);
   assert.equal(escapeInlineScript("a</SCRIPT b<!--c"), "a<\\/SCRIPT b<\\!--c");
   assert.match(viewerScript({ documentId: "보고서" }), /^[\t\n\r\x20-\x7e]*$/);
   assert.match(viewerScript({ documentId: "보고서" }), /\\ubcf4\\uace0\\uc11c/);
   assert.throws(() => PresentationViewer({ documentId: " " }), /nonempty documentId/);
+  const tagShaped = viewerScript({ documentId: "<img src='cover.png'>" });
+  assert.doesNotMatch(tagShaped, /<img/);
+  assert.match(tagShaped, /\\u003cimg src='cover.png'>/);
+});
+
+test("a tag-shaped document ID builds and keys notes by the exact ID", async () => {
+  const directory = await temporaryDirectory("unslide-viewer-tag-id-");
+  try {
+    const tagId = "<img src='cover.png'>";
+    const path = await writeFixture(resolve(directory, "report.html"), { viewerDocumentId: tagId });
+    await withBrowser(async (browser) => {
+      const { page, problems } = await openPage(browser, `${pathToFileURL(path).href}#present`);
+      await page.keyboard.press("n");
+      await page.keyboard.type("Keyed exactly");
+      const stored = await page.evaluate(
+        (key) => JSON.parse(window.localStorage.getItem(key) ?? "null"),
+        `unslide:notes:${tagId}`,
+      );
+      assert.equal(stored.documentId, tagId);
+      assert.deepEqual(problems, []);
+    });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
 });
 
 test("viewer is inactive on a plain load and leaves the document untouched", async () => {
@@ -250,8 +312,12 @@ test("presentation fragment activates at the named or first page", async () => {
       await page.evaluate(() => {
         window.location.hash = "#present=beta";
       });
-      await page.waitForFunction(() => window.location.hash === "#present=beta");
+      await page.waitForFunction(
+        () =>
+          document.querySelector<HTMLElement>('[data-unslide-page="beta"]')?.style.zIndex !== "",
+      );
       assert.equal((await snapshot(page)).current, "beta");
+      assert.equal((await snapshot(page)).hash, "#present=beta");
       assert.deepEqual(problems, []);
     });
   } finally {
@@ -786,6 +852,268 @@ test("notes saved in another tab are adopted instead of overwritten", async () =
   }
 });
 
+test("saves merge by note ID, so another tab's changes during an edit survive", async () => {
+  const directory = await temporaryDirectory("unslide-viewer-merge-");
+  try {
+    const path = await writeFixture(resolve(directory, "report.html"));
+    await withBrowser(async (browser) => {
+      const first = await openPage(browser, `${pathToFileURL(path).href}#present`);
+      const second = await first.page.context().newPage();
+      await second.goto(pathToFileURL(path).href);
+      await first.page.keyboard.press("n");
+      await first.page.keyboard.type("Draft from the first tab");
+
+      // Another tab adds a note while the first tab's editor keeps focus.
+      await second.evaluate(
+        ([key, note]) => {
+          const file = JSON.parse(window.localStorage.getItem(key) ?? "null");
+          file.pages.beta = [note];
+          window.localStorage.setItem(key, JSON.stringify(file));
+        },
+        [storageKey, testNote("other", "From the second tab")] as const,
+      );
+      await first.page.keyboard.type(", continued");
+      assert.deepEqual(storedTexts(await storedValue(first.page)), {
+        alpha: ["Draft from the first tab, continued"],
+        beta: ["From the second tab"],
+      });
+
+      // An empty draft discarded on blur deletes only itself.
+      await first.page.keyboard.press("Escape");
+      await first.page.keyboard.press("n");
+      await first.page.keyboard.press("Escape");
+      assert.deepEqual(storedTexts(await storedValue(first.page)), {
+        alpha: ["Draft from the first tab, continued"],
+        beta: ["From the second tab"],
+      });
+
+      // A deletion in another tab is not undone by this tab's next save.
+      await second.evaluate((key) => {
+        const file = JSON.parse(window.localStorage.getItem(key) ?? "null");
+        delete file.pages.beta;
+        window.localStorage.setItem(key, JSON.stringify(file));
+      }, storageKey);
+      await first.page.keyboard.press("n");
+      await first.page.keyboard.type("Second draft");
+      await first.page.keyboard.press("Escape");
+      assert.deepEqual(storedTexts(await storedValue(first.page)), {
+        alpha: ["Draft from the first tab, continued", "Second draft"],
+      });
+      assert.deepEqual(first.problems, []);
+    });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("a newer stored format pauses saving mid-edit, and saving resumes once it is gone", async () => {
+  const directory = await temporaryDirectory("unslide-viewer-pause-");
+  try {
+    const path = await writeFixture(resolve(directory, "report.html"));
+    await withBrowser(async (browser) => {
+      const first = await openPage(browser, `${pathToFileURL(path).href}#present`);
+      const second = await first.page.context().newPage();
+      await second.goto(pathToFileURL(path).href);
+      await first.page.keyboard.press("n");
+      await first.page.keyboard.type("Kept while paused");
+
+      const newer = JSON.stringify({ format: "unslide-notes", version: 2, documentId, pages: {} });
+      await second.evaluate(([key, value]) => window.localStorage.setItem(key, value), [
+        storageKey,
+        newer,
+      ] as const);
+      await first.page.keyboard.type(", edited");
+      assert.equal(await storedValue(first.page), newer, "the newer value is left unchanged");
+      assert.match((await snapshot(first.page)).toast, /newer viewer/);
+      await first.page.keyboard.press("Escape");
+      assert.equal(await storedValue(first.page), newer);
+      const draft = await downloadedNotes(first.page);
+      assert.deepEqual(
+        draft.pages.alpha?.map((note) => note.text),
+        ["Kept while paused, edited"],
+        "a refused draft stays available to download",
+      );
+
+      await second.evaluate((key) => window.localStorage.removeItem(key), storageKey);
+      await first.page.waitForFunction(
+        (key) => /Kept while paused, edited/.test(window.localStorage.getItem(key) ?? ""),
+        storageKey,
+      );
+      await first.page.keyboard.press("n");
+      await first.page.keyboard.type("After resuming");
+      assert.deepEqual(storedTexts(await storedValue(first.page)), {
+        alpha: ["Kept while paused, edited", "After resuming"],
+      });
+      assert.deepEqual(first.problems, []);
+    });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("stored notes with missing or malformed timestamps export valid ones", async () => {
+  const directory = await temporaryDirectory("unslide-viewer-timestamps-");
+  try {
+    const path = await writeFixture(resolve(directory, "report.html"));
+    await withBrowser(async (browser) => {
+      const { page, problems } = await openPage(browser, pathToFileURL(path).href);
+      const { createdAt: _created, updatedAt: _updated, ...missing } = testNote("m", "Missing");
+      const seeded = JSON.stringify({
+        format: "unslide-notes",
+        version: 1,
+        documentId,
+        pageOrder: ["alpha"],
+        pages: {
+          alpha: [
+            missing,
+            { ...testNote("b", "Malformed"), createdAt: "yesterday", updatedAt: 5 },
+            testNote("v", "Valid"),
+          ],
+        },
+      });
+      await page.evaluate(([key, value]) => window.localStorage.setItem(key, value), [
+        storageKey,
+        seeded,
+      ] as const);
+      const before = Date.now();
+      await page.keyboard.press("p");
+      const file = await downloadedNotes(page);
+      const iso = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
+      assert.deepEqual(
+        file.pages.alpha?.map((note) => note.text),
+        ["Missing", "Malformed", "Valid"],
+      );
+      for (const note of file.pages.alpha ?? []) {
+        assert.match(note.createdAt, iso);
+        assert.match(note.updatedAt, iso);
+        if (note.text === "Valid") {
+          assert.equal(note.createdAt, "2026-01-01T00:00:00.000Z");
+        } else {
+          assert.ok(Date.parse(note.createdAt) >= before - 1000, "replaced by the load time");
+        }
+      }
+      assert.deepEqual(problems, []);
+    });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("report transforms and important rules do not displace the presented page", async () => {
+  const directory = await temporaryDirectory("unslide-viewer-transforms-");
+  try {
+    const path = await writeFixture(resolve(directory, "report.html"), {
+      extraCss: `
+section[data-unslide-page] {
+  scale: 0.5; translate: 40px 10px; rotate: 4deg;
+  transform: skewX(8deg) !important; z-index: 0 !important;
+}`,
+    });
+    await withBrowser(async (browser) => {
+      const { page, problems } = await openPage(browser, pathToFileURL(path).href);
+      const before = await documentMarkup(page);
+      await page.evaluate(() => {
+        window.location.hash = "#present=beta";
+      });
+      await page.waitForFunction(
+        () =>
+          document.querySelector<HTMLElement>('[data-unslide-page="beta"]')?.style.zIndex !== "",
+      );
+      const placement = await page.evaluate(() => {
+        const beta = document.querySelector<HTMLElement>('[data-unslide-page="beta"]')!;
+        const box = beta.getBoundingClientRect();
+        const layer = document
+          .querySelector("unslide-viewer")!
+          .shadowRoot!.querySelector(".notes")!
+          .getBoundingClientRect();
+        const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+        return {
+          box: [box.left, box.top, box.width, box.height],
+          layer: [layer.left, layer.top, layer.width, layer.height],
+          onTop: hit !== null && beta.contains(hit),
+        };
+      });
+      placement.box.forEach((value, index) =>
+        assert.ok(
+          Math.abs(value - (placement.layer[index] ?? NaN)) < 1,
+          "page matches notes layer",
+        ),
+      );
+      const [left = 0, top = 0, width = 0, height = 0] = placement.box;
+      assert.ok(Math.abs(left + width / 2 - viewport.width / 2) < 1);
+      assert.ok(Math.abs(top + height / 2 - viewport.height / 2) < 1);
+      assert.ok(Math.abs(width / height - 480 / 300) < 0.01, "no report rotation or skew remains");
+      assert.equal(placement.onTop, true, "the page sits above the backdrop");
+
+      await page.keyboard.press("Escape");
+      assert.equal(await documentMarkup(page), before);
+      assert.equal(
+        await page.evaluate(
+          () => getComputedStyle(document.querySelector('[data-unslide-page="beta"]')!).scale,
+        ),
+        "0.5",
+      );
+      assert.deepEqual(problems, []);
+    });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("focus cannot reach controls on pages behind the backdrop", async () => {
+  const directory = await temporaryDirectory("unslide-viewer-focus-");
+  try {
+    const path = await writeFixture(resolve(directory, "report.html"));
+    await withBrowser(async (browser) => {
+      const { page, problems } = await openPage(
+        browser,
+        `${pathToFileURL(path).href}#present=beta`,
+      );
+      const focusedHiddenField = () =>
+        page.evaluate(
+          () =>
+            document.activeElement === document.querySelector('[data-unslide-page="alpha"] input'),
+        );
+      for (const key of [...Array(8).fill("Tab"), ...Array(8).fill("Shift+Tab")]) {
+        await page.keyboard.press(key);
+        assert.equal(await focusedHiddenField(), false, `${key} skips the hidden page`);
+      }
+      await page.evaluate(() =>
+        document.querySelector<HTMLInputElement>('[data-unslide-page="alpha"] input')!.focus(),
+      );
+      assert.equal(await focusedHiddenField(), false, "script focus is moved too");
+      await page.keyboard.press("Escape");
+      assert.equal((await snapshot(page)).active, false, "Escape still exits");
+      assert.equal(
+        await page.evaluate(
+          () =>
+            document.querySelector<HTMLInputElement>('[data-unslide-page="alpha"] input')!.value,
+        ),
+        "",
+      );
+
+      // Controls on the current page stay usable.
+      await page.evaluate(() => {
+        window.location.hash = "#present=alpha";
+      });
+      await page.waitForFunction(() => document.querySelector("unslide-viewer") !== null);
+      await page.locator('[data-unslide-page="alpha"] input').click();
+      await page.keyboard.type("np");
+      assert.equal(
+        await page.evaluate(
+          () =>
+            document.querySelector<HTMLInputElement>('[data-unslide-page="alpha"] input')!.value,
+        ),
+        "np",
+      );
+      assert.deepEqual((await snapshot(page)).notes, []);
+      assert.deepEqual(problems, []);
+    });
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
 test("activation warns about page ancestors that break isolation", async () => {
   const directory = await temporaryDirectory("unslide-viewer-ancestors-");
   try {
@@ -800,6 +1128,14 @@ test("activation warns about page ancestors that break isolation", async () => {
       assert.equal(warnings.length, 1);
       assert.match(warnings[0] ?? "", /<main> clips overflow/);
       assert.deepEqual(problems, []);
+    });
+    const hinted = await writeFixture(resolve(directory, "hinted.html"), {
+      wrapperStyle: { position: "relative", willChange: "z-index" },
+    });
+    await withBrowser(async (browser) => {
+      const { page, warnings } = await openPage(browser, pathToFileURL(hinted).href);
+      await page.keyboard.press("p");
+      await waitForMessage(warnings, /<main> creates a stacking context \(will-change: z-index\)/);
     });
   } finally {
     await rm(directory, { recursive: true, force: true });
