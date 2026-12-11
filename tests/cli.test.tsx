@@ -102,7 +102,11 @@ function stableTopHelp() {
     bin: "/opt/unslide/bin/unslide",
     description: "Build and inspect explicit-page HTML and PDF reports",
     usage: "unslide <command>",
-    flags: [stableHelpFlag, stableLogLevelFlag],
+    flags: [
+      stableHelpFlag,
+      { flag: "--version", description: "Show the installed package name and version" },
+      stableLogLevelFlag,
+    ],
     commands: [
       { command: "build <name>", description: "Build a named report to standalone HTML" },
       {
@@ -190,6 +194,25 @@ async function createProject(prefix = "unslide cli project ", pageCount = 1): Pr
   );
   return projectRoot;
 }
+
+test("CLI version reports the package manifest identity", async () => {
+  const manifest = JSON.parse(await readFile(resolve(repositoryRoot, "package.json"), "utf8")) as {
+    name: string;
+    version: string;
+  };
+  const result = await runCli(["--version"]);
+  assert.equal(result.exitCode, 0);
+  assert.equal(result.stderr, "");
+  assert.deepEqual(result.value, { name: manifest.name, version: manifest.version });
+
+  const extra = await runCli(["--version", "extra"]);
+  assert.equal(extra.exitCode, 2);
+  assert.equal(extra.stderr, "");
+  assert.deepEqual(extra.value.error, {
+    code: "usage",
+    message: 'Unexpected argument "extra" for --version.',
+  });
+});
 
 test("CLI help and usage errors are structured, noninteractive, and stable", async () => {
   const help = await runCli(["--help"]);

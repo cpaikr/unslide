@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { randomUUID } from "node:crypto";
-import { accessSync, constants, realpathSync } from "node:fs";
+import { accessSync, constants, readFileSync, realpathSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, delimiter, relative, resolve, sep } from "node:path";
 import { encode } from "@toon-format/toon";
@@ -38,6 +38,17 @@ type LoggingOptionsResult =
 
 function writeOutput(value: JsonValue): void {
   process.stdout.write(encode(value));
+}
+
+/**
+ * The installed package's own manifest is the version authority; `dist/cli.js`
+ * and `src/cli.ts` both sit one directory below it.
+ */
+function packageIdentity(): { name: string; version: string } {
+  const manifest = JSON.parse(
+    readFileSync(new URL("../package.json", import.meta.url), "utf8"),
+  ) as { name: string; version: string };
+  return { name: manifest.name, version: manifest.version };
 }
 
 function executablePath(): string {
@@ -168,7 +179,11 @@ function topHelp(): JsonValue {
     bin: displayExecutable(),
     description: "Build and inspect explicit-page HTML and PDF reports",
     usage: `${CLI_INVOCATION} <command>`,
-    flags: [helpFlag(), logLevelFlag()],
+    flags: [
+      helpFlag(),
+      { flag: "--version", description: "Show the installed package name and version" },
+      logLevelFlag(),
+    ],
     commands: [
       { command: "build <name>", description: "Build a named report to standalone HTML" },
       {
@@ -614,6 +629,12 @@ const runCommand = Effect.fn("cli.runCommand")(function* (argv: string[]) {
     writeOutput(topHelp());
     return 0;
   }
+  if (argv[0] === "--version") {
+    if (argv.length > 1)
+      return usageError(`Unexpected argument "${argv[1]}" for --version.`, topHelp());
+    writeOutput(packageIdentity());
+    return 0;
+  }
 
   const command = argv[0];
   if (
@@ -893,6 +914,7 @@ const runCommand = Effect.fn("cli.runCommand")(function* (argv: string[]) {
 function invocationCommand(argv: string[]): string {
   if (argv.length === 0) return "home";
   if (argv[0] === "--help") return "help";
+  if (argv[0] === "--version") return "version";
   return argv[0] ?? "unknown";
 }
 
