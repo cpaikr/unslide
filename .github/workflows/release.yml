@@ -16,8 +16,10 @@ permissions:
   contents: read
   actions: read
 
+# Tag runs queue per tag; a later candidate dispatch cannot displace a queued
+# publication run.
 concurrency:
-  group: release
+  group: release-${{ inputs.tag || 'candidate' }}
   cancel-in-progress: false
 
 jobs:

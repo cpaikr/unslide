@@ -149,6 +149,7 @@ export function verifyBundle(directory, sourceSha = revision()) {
   assert.equal(manifest.package.file, tarballName, "Release manifest names a different tarball");
   const tarball = readFileSync(join(directory, tarballName));
   assert.equal(manifest.package.sha256, digest(tarball), "Release tarball checksum mismatch");
+  assert.equal(manifest.package.size, tarball.length, "Release tarball size mismatch");
   assert.equal(
     readFileSync(join(directory, "SHA256SUMS"), "utf8"),
     `${digest(tarball)}  ${tarballName}\n`,
@@ -163,8 +164,20 @@ export function verifyBundle(directory, sourceSha = revision()) {
   return { manifest, files: [...bundleFiles] };
 }
 
-/** Packs the checked-out source into an empty directory as a verified release bundle. */
-export function assembleBundle(directory) {
+/**
+ * Packs the checked-out source into an empty directory as a verified release
+ * bundle. The manifest binds the bundle to HEAD, so tracked files must be
+ * unmodified unless a local test explicitly allows otherwise.
+ */
+export function assembleBundle(directory, { allowDirty = false } = {}) {
+  if (!allowDirty) {
+    const changes = checked("git", ["status", "--porcelain", "--untracked-files=no"]).trim();
+    assert.equal(
+      changes,
+      "",
+      `Tracked files differ from HEAD; refusing to bind the bundle:\n${changes}`,
+    );
+  }
   mkdirSync(directory, { recursive: true });
   assert.deepEqual(readdirSync(directory), [], `${directory} must be empty`);
   const stage = mkdtempSync(join(tmpdir(), "unslide-pack-"));
@@ -222,7 +235,12 @@ export function certifyConsumer(directory, consumerRoot, { specifier, sourceSha 
     outputs[key] = result.stdout;
   };
   const escapedVersion = manifest.version.replaceAll(".", "\\.");
-  expectCli("version", ["--version"], 0, new RegExp(`^version: "?${escapedVersion}"?$`, "m"));
+  expectCli(
+    "version",
+    ["--version"],
+    0,
+    new RegExp(`^name: ${packageName}\nversion: "?${escapedVersion}"?$`, "m"),
+  );
   expectCli("help", ["--help"], 0, /^usage: "?.+ <command>"?$/m);
   expectCli("home", [], 1, /project-not-found[\s\S]*init/);
   expectCli("initPlan", ["init"], 0, /^\s+status: planned$/m);

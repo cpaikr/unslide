@@ -105,7 +105,9 @@ test(
     try {
       // The release workflow runs the same assembly and consumer certification;
       // this test adds the deeper authoring, export, and protocol checks.
-      assembleBundle(bundleDirectory);
+      // Local development runs against uncommitted changes; the release
+      // workflow assembles from a clean tagged checkout.
+      assembleBundle(bundleDirectory, { allowDirty: true });
       const { outputs } = certifyConsumer(bundleDirectory, consumerRoot);
 
       const installedPackage = await realpath(resolve(consumerRoot, "node_modules", "unslide"));

@@ -44,7 +44,10 @@ export function verifyBundle(
   directory: string,
   sourceSha?: string,
 ): { manifest: ReleaseManifest; files: string[] };
-export function assembleBundle(directory: string): { manifest: ReleaseManifest; files: string[] };
+export function assembleBundle(
+  directory: string,
+  options?: { allowDirty?: boolean },
+): { manifest: ReleaseManifest; files: string[] };
 export function certifyConsumer(
   directory: string,
   consumerRoot: string,
