@@ -63,15 +63,20 @@ migration notes for breaks. Never move a tag or reuse a published version.
    if the tag is absent and CI succeeded for that commit:
 
    ```sh
-   git fetch origin main --tags
-   SOURCE_SHA="$(git rev-parse origin/main)"
-   VERSION="$(git show "$SOURCE_SHA:package.json" | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>console.log(JSON.parse(d).version))')"
-   SOURCE_TAG="v$VERSION"
-   echo "$SOURCE_TAG -> $SOURCE_SHA"
+   unset SOURCE_SHA VERSION SOURCE_TAG
+   git fetch origin main --tags &&
+     SOURCE_SHA="$(git rev-parse origin/main)" &&
+     VERSION="$(git show "$SOURCE_SHA:package.json" | node -e 'let d="";process.stdin.on("data",c=>d+=c).on("end",()=>console.log(JSON.parse(d).version))')" &&
+     SOURCE_TAG="v$VERSION" &&
+     echo "$SOURCE_TAG -> $SOURCE_SHA"
    ```
 
+   Continue only if this printed the tag and commit; after a failed fetch the
+   variables stay empty and the next block fails.
+
    ```sh
-   git ls-remote --exit-code --refs origin "refs/tags/$SOURCE_TAG"; test $? -eq 2 &&
+   test -n "$SOURCE_SHA" && test -n "$VERSION" &&
+     { git ls-remote --exit-code --refs origin "refs/tags/$SOURCE_TAG"; test $? -eq 2; } &&
      CI_RUNS="$(gh run list --repo cpaikr/unslide --workflow ci.yml --branch main --event push --commit "$SOURCE_SHA" --status success --json databaseId --jq length)" &&
      test "$CI_RUNS" -gt 0 &&
      git tag "$SOURCE_TAG" "$SOURCE_SHA" &&
@@ -80,6 +85,18 @@ migration notes for breaks. Never move a tag or reuse a published version.
 
    `git ls-remote --exit-code` returns 2 only when the remote answered and has
    no such tag; any lookup or CI-query failure stops the chain before tagging.
+
+   If the push fails after `git tag` succeeded, the tag exists only locally and
+   rerunning the block stops at `git tag`. Retry the push only when the local
+   tag names the resolved commit:
+
+   ```sh
+   test "$(git rev-parse "refs/tags/$SOURCE_TAG^{commit}")" = "$SOURCE_SHA" &&
+     git push origin "refs/tags/$SOURCE_TAG"
+   ```
+
+   If it names another commit, it was never pushed; inspect it before deleting
+   that local tag with `git tag -d "$SOURCE_TAG"`.
 
 5. Dispatch the release with the existing tag; tag creation alone publishes
    nothing:
@@ -132,8 +149,10 @@ setting. The release operator owns failures:
   not move the tag.
 - A published release is verified without mutation. Missing, extra, or
   differing assets fail; corrections require a new version.
-- A failed `published` job means the public release does not install. Inspect
-  it and fix forward with a new version.
+- A failed `published` job may be an infrastructure failure, such as a
+  transient download or dependency fetch; rerun it unchanged. If inspection
+  shows the published release itself does not install, fix forward with a new
+  version.
 
 ## Local validation
 
