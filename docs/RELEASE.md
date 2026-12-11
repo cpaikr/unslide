@@ -16,7 +16,7 @@ provenance.
 
 The automated path depends on:
 
-- the npm trusted publisher for `sjunepark/unslide` and
+- the npm trusted publisher for `cpaikr/unslide` and
   `.github/workflows/release.yml`;
 - the GitHub `RELEASE_PLEASE_TOKEN` secret used by
   `release-please.yml`; and
@@ -26,7 +26,7 @@ The credential's source value belongs in the maintainer's credential vault, not
 in repository files or an unmanaged project-local copy. npm publication uses
 short-lived OIDC credentials and no long-lived npm token.
 
-The fine-grained GitHub token must select `sjunepark/unslide` and grant
+The fine-grained GitHub token must select `cpaikr/unslide` and grant
 read-write access to contents, issues, pull requests, and workflows. Workflow
 access is required because a generated release pull request can contain
 workflow changes.

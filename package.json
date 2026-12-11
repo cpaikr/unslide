@@ -9,14 +9,14 @@
     "react",
     "reports"
   ],
-  "homepage": "https://github.com/sjunepark/unslide#readme",
+  "homepage": "https://github.com/cpaikr/unslide#readme",
   "bugs": {
-    "url": "https://github.com/sjunepark/unslide/issues"
+    "url": "https://github.com/cpaikr/unslide/issues"
   },
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/sjunepark/unslide.git"
+    "url": "git+https://github.com/cpaikr/unslide.git"
   },
   "bin": {
     "unslide": "bin/unslide.mjs"

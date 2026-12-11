@@ -214,23 +214,23 @@ package source, run `pnpm run build:package` before using a link, or run
 The production CLI does not detect stale linked builds.
 
 See the
-[Repository Workflow](https://github.com/sjunepark/unslide/blob/main/docs/WORKFLOW.md)
+[Repository Workflow](https://github.com/cpaikr/unslide/blob/main/docs/WORKFLOW.md)
 for proof-report commands, generated artifacts, packed-consumer testing, and
 visual inspection requirements.
 
 Repository-only documentation has one responsibility per file:
 
-- [Product](https://github.com/sjunepark/unslide/blob/main/PRODUCT.md) defines
+- [Product](https://github.com/cpaikr/unslide/blob/main/PRODUCT.md) defines
   the user, job, principles, and scope.
-- [Product Design](https://github.com/sjunepark/unslide/blob/main/docs/DESIGN.md)
+- [Product Design](https://github.com/cpaikr/unslide/blob/main/docs/DESIGN.md)
   defines authoring vocabulary and ownership.
-- [Architecture](https://github.com/sjunepark/unslide/blob/main/ARCHITECTURE.md)
+- [Architecture](https://github.com/cpaikr/unslide/blob/main/ARCHITECTURE.md)
   maps runtime components and invariants.
-- [Roadmap](https://github.com/sjunepark/unslide/blob/main/ROADMAP.md) records
+- [Roadmap](https://github.com/cpaikr/unslide/blob/main/ROADMAP.md) records
   current and ordered work; linked plan files own execution detail.
-- [Release](https://github.com/sjunepark/unslide/blob/main/docs/RELEASE.md) is
+- [Release](https://github.com/cpaikr/unslide/blob/main/docs/RELEASE.md) is
   the publishing runbook.
-- [Decision records](https://github.com/sjunepark/unslide/tree/main/docs/decisions)
+- [Decision records](https://github.com/cpaikr/unslide/tree/main/docs/decisions)
   preserve accepted rationale.
 
 ## License
