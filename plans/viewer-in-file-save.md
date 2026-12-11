@@ -10,9 +10,10 @@ read the notes from that file without a browser.
 
 - Accepted in [D7](../docs/decisions/0007-built-in-presentation-viewer.md) as
   the second stage of the viewer.
-- Queued behind the [presentation viewer](presentation-viewer.md), which
-  delivers notes, browser-storage autosave, the notes format, clipboard copy,
-  and JSON download.
+- Builds on the [presentation viewer](presentation-viewer.md), which
+  delivers notes, browser-storage autosave, clipboard copy, and JSON download;
+  the notes format is defined in
+  [`docs/PROTOCOL.md`](../docs/PROTOCOL.md#notes-format-v1).
 - No implementation yet.
 
 ## Decisions
@@ -26,7 +27,7 @@ read the notes from that file without a browser.
 - Wrong-file guard: the save refuses a picked file whose document ID differs
   from the open document.
 - File format: one `<script type="application/json">` block with a documented
-  ID, holding the notes format defined by the viewer plan.
+  ID, holding the notes format v1 object defined in `docs/PROTOCOL.md`.
 - Rebuild: `unslide build` replaces the HTML and does not carry embedded notes
   forward. Notes in browser storage re-attach by document and page ID. The
   save confirmation and `README.md` say so.
@@ -67,5 +68,5 @@ read the notes from that file without a browser.
 
 ## Next action
 
-Wait for the presentation viewer to ship and for meeting use to confirm the
-need.
+Wait for the presentation viewer to be used in real meetings and for that use
+to confirm the need.

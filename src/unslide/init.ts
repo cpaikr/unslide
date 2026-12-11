@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import { lstat } from "node:fs/promises";
 import { Cause, Effect, Exit, FileSystem, Path } from "effect";
 import { commandFailure, errorMessage, type CommandFailureContext } from "./failures.js";
@@ -21,9 +22,19 @@ interface PlannedFile extends InitFile {
   contents: string;
 }
 
-function reportSource(reportName: string): string {
+interface ScaffoldFile {
+  relativePath: string;
+  contents: string;
+  /** Whether an existing file is this scaffold file left untouched. */
+  matches(existing: string): boolean;
+}
+
+const DOCUMENT_ID_LITERAL =
+  /documentId="([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})"/;
+
+function reportSource(reportName: string, documentId: string): string {
   return `import { fileURLToPath } from "node:url";
-import React, { readTextAsset } from "unslide/react";
+import React, { PresentationViewer, readTextAsset } from "unslide/react";
 
 // Optional starter styling: remove this read, the <style> element, and the CSS file to start unstyled.
 const styles = await readTextAsset(fileURLToPath(new URL("./${reportName}.css", import.meta.url)));
@@ -43,6 +54,8 @@ export default (
         <h1>Replace this page with your report.</h1>
         <p>Edit ${reportName}.tsx and keep every visual decision in your source.</p>
       </main>
+      {/* Optional viewer: press P in the browser to present and take notes. Keep documentId unchanged so saved notes re-attach after rebuilds. */}
+      <PresentationViewer documentId="${documentId}" />
     </body>
   </html>
 );
@@ -74,33 +87,47 @@ p { max-width: 620px; margin: 0; font-size: 20px; line-height: 1.5; }
 }
 `;
 
-function scaffoldFiles(
-  projectRoot: string,
-  reportName: string,
-): Array<{ relativePath: string; contents: string }> {
-  return [
+function exactly(contents: string): (existing: string) => boolean {
+  return (existing) => existing === contents;
+}
+
+/**
+ * The report source carries a random document ID generated once per scaffold,
+ * so an untouched scaffold matches whatever valid ID it was written with.
+ */
+function untouchedReportSource(reportName: string): (existing: string) => boolean {
+  return (existing) => {
+    const documentId = DOCUMENT_ID_LITERAL.exec(existing)?.[1];
+    return documentId !== undefined && existing === reportSource(reportName, documentId);
+  };
+}
+
+function scaffoldFiles(projectRoot: string, reportName: string): ScaffoldFile[] {
+  const config = `${JSON.stringify(
     {
-      relativePath: "unslide.json",
-      contents: `${JSON.stringify(
-        {
-          $schema: "./node_modules/unslide/schema/unslide.schema.json",
-          version: 1,
-          reports: {
-            [reportName]: {
-              source: `${reportName}.tsx`,
-              html: `artifacts/${reportName}.html`,
-              pdf: `artifacts/${reportName}.pdf`,
-              captures: `.tmp/captures/${reportName}`,
-              pdfCaptures: `.tmp/pdf-captures/${reportName}`,
-            },
-          },
+      $schema: "./node_modules/unslide/schema/unslide.schema.json",
+      version: 1,
+      reports: {
+        [reportName]: {
+          source: `${reportName}.tsx`,
+          html: `artifacts/${reportName}.html`,
+          pdf: `artifacts/${reportName}.pdf`,
+          captures: `.tmp/captures/${reportName}`,
+          pdfCaptures: `.tmp/pdf-captures/${reportName}`,
         },
-        null,
-        2,
-      )}\n`,
+      },
     },
-    { relativePath: `${reportName}.tsx`, contents: reportSource(reportName) },
-    { relativePath: `${reportName}.css`, contents: starterStyles },
+    null,
+    2,
+  )}\n`;
+  return [
+    { relativePath: "unslide.json", contents: config, matches: exactly(config) },
+    {
+      relativePath: `${reportName}.tsx`,
+      contents: reportSource(reportName, randomUUID()),
+      matches: untouchedReportSource(reportName),
+    },
+    { relativePath: `${reportName}.css`, contents: starterStyles, matches: exactly(starterStyles) },
   ];
 }
 
@@ -112,7 +139,7 @@ const planFiles = Effect.fn("init.planFiles")(function* (
   const fs = yield* FileSystem.FileSystem;
   const pathService = yield* Path.Path;
   const planned: PlannedFile[] = [];
-  for (const { relativePath, contents } of scaffoldFiles(projectRoot, reportName)) {
+  for (const { relativePath, contents, matches } of scaffoldFiles(projectRoot, reportName)) {
     const path = pathService.resolve(projectRoot, relativePath);
     let state: InitFileState = "create";
     const metadata = yield* Effect.promise(() =>
@@ -125,7 +152,7 @@ const planFiles = Effect.fn("init.planFiles")(function* (
       state =
         metadata.value.isFile() &&
         !metadata.value.isSymbolicLink() &&
-        (yield* fs.readFileString(path)) === contents
+        matches(yield* fs.readFileString(path))
           ? "unchanged"
           : "conflict";
     } else {

@@ -115,25 +115,27 @@ and deferred PDF features belong to the [support contract](SUPPORT.md).
 
 ## Presentation Viewer
 
-The viewer is planned in the [presentation viewer plan](../plans/presentation-viewer.md)
-and not yet implemented; this section describes its target behavior. A report
-will place the packaged viewer component in its document, and scaffolds will
-include it by default. The viewer stays inactive until the reader presses its
-key or opens its URL fragment,
-then shows one marked page at a time scaled to the screen, navigates by
-keyboard, and lets the reader place, edit, and delete typed notes. Each note
-records a text snippet from the element under it. Notes autosave in browser
-storage under a report-supplied document ID and the page ID, so they survive a
-rebuild that keeps both IDs. Changing either detaches existing notes; export
-them first. The reader copies all notes to the clipboard as plain text grouped by
-page, or downloads them as machine-readable JSON. Writing notes into the HTML
-file on explicit save is a later stage; a rebuild drops notes embedded that
-way.
+A report may place the packaged viewer component in its document, and
+scaffolds include it by default. The viewer stays inactive until the reader
+presses its key or opens its URL fragment, then shows one marked page at a
+time scaled to the screen, navigates by keyboard, and lets the reader place,
+edit, and delete typed notes. Each note records a text snippet from the
+element under it. Notes autosave in browser storage under a report-supplied
+document ID and the page ID, so they survive a rebuild that keeps both IDs.
+Changing the document ID detaches existing notes; notes of a renamed or removed
+page are kept as unmatched. The reader copies all notes to the clipboard as
+plain text grouped by page, or downloads them as machine-readable JSON.
+Writing notes into the HTML file on explicit save is a later stage, planned in
+[viewer in-file save](../plans/viewer-in-file-save.md).
 
-The viewer never restyles report pages, and report styles must not reach the
-viewer. Viewer UI and notes are screen-only, so capture and PDF export are the
-same with or without it. [D7](decisions/0007-built-in-presentation-viewer.md)
-records the decision.
+The viewer never restyles report pages outside presentation mode, and report
+styles do not reach the viewer's shadow root. While presenting it transforms
+only the current page, which requires page ancestors without transforms,
+overflow clipping, or stacking contexts. Viewer UI and notes are screen-only,
+so capture and PDF export are the same with or without it. The
+[artifact protocol](PROTOCOL.md#presentation-viewer) owns the fragment,
+layout constraint, and notes format;
+[D7](decisions/0007-built-in-presentation-viewer.md) records the decision.
 
 ## Recipes and Continuing Scope
 

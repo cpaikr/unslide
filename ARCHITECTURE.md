@@ -33,6 +33,7 @@ inspection evidence.
 | ----------------------- | --------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
 | CLI and project model   | `src/cli.ts`, `src/unslide/config.ts`, `src/unslide/init.ts`                                                                            | Command grammar, project discovery, safe configuration, scaffolding, and public result shaping                                 |
 | React authoring         | `src/unslide/react.ts`, `src/unslide/assets.ts`, `src/unslide/build.ts`, `src/unslide/render.tsx`                                       | Minimal public authoring entry, explicit asset inlining, TSX evaluation, standalone serialization, and atomic HTML publication |
+| Presentation viewer     | `src/unslide/viewer.ts`, `src/unslide/react.ts`                                                                                         | Optional report-placed inline script: presentation mode, notes, browser-storage autosave, copy, and download                   |
 | Artifact validation     | `src/unslide/protocol.ts`, `src/unslide/inspect.ts`                                                                                     | Versioned page markers and bounded static readiness, independent of React                                                      |
 | Browser capture         | `src/unslide/browser.ts`, `src/unslide/capture.ts`                                                                                      | Isolated Chromium lifecycle, browser diagnostics, and marked-element screenshots                                               |
 | PDF delivery            | `src/unslide/pdf.ts`, `src/unslide/pdf-inspection.ts`                                                                                   | Chromium printing, PDF validation, and PDF.js/Node-canvas rasterization of the actual PDF                                      |
@@ -59,6 +60,24 @@ inspection evidence.
 
 Commands remain composable: capture and export do not rebuild HTML, and PDF
 inspection does not consult HTML or browser state.
+
+## Presentation Viewer
+
+The viewer is the only client-side code Unslide ships. `PresentationViewer`
+renders one inline `<script>` whose text is the self-contained `viewerClient`
+function serialized with `Function.prototype.toString` and called with the
+report's document ID. Nothing hydrates and no bundler runs: `tsc` compiles the
+function like any other module, and the script wrapper supplies an identity
+`__name` helper because esbuild-based loaders such as `tsx` may insert calls to
+it. The function therefore must not reference imports or module scope.
+
+On activation the viewer appends a shadow-root host to `<body>` for its
+backdrop, toolbar, and notes, locks root scrolling, and transforms only the
+current page above the backdrop; pages are never moved in the DOM. This
+requires page ancestors without transforms, overflow clipping, or stacking
+contexts, which the [protocol](docs/PROTOCOL.md#layout-constraint) states and
+the viewer reports through `console.warn`. Notes are a versioned JSON object
+in `localStorage`, keyed by the report-supplied document ID and page IDs.
 
 ## CLI and Runtime Boundary
 
@@ -100,10 +119,10 @@ when possible, and retains recovery staging when rollback cannot finish.
 - Runtime modules inject no document shell, CSS reset, page geometry, wrapper,
   chrome, numbering, typography, or design token. The optional viewer is
   present only when report source places it.
-- Target, per the [presentation viewer plan](plans/presentation-viewer.md):
-  viewer UI and annotations are screen-only and stay inactive until the reader
-  presses the activation key or opens the presentation URL fragment; capture
-  and PDF export never activate them.
+- The viewer adds nothing to the document until the reader presses its key or
+  opens its URL fragment, so capture and PDF export never activate it; its UI
+  and notes are screen-only, and leaving presentation mode restores every
+  inline style it changed.
 - Every artifact page has one stable unique marker and is discovered in DOM
   order.
 - Protocol validation observes identity and static readiness; it does not judge

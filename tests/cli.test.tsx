@@ -1067,10 +1067,12 @@ test("CLI init plans writes, applies explicit confirmation, and refuses conflict
     assert.equal(creation.exitCode, 0);
     assert.equal(creation.stderr, "");
     assert.equal((creation.value.init as Record<string, unknown>).status, "created");
-    assert.match(
-      await readFile(resolve(projectRoot, "quarterly-review.tsx"), "utf8"),
-      /data-unslide-page="welcome"/,
-    );
+    const reportSource = await readFile(resolve(projectRoot, "quarterly-review.tsx"), "utf8");
+    assert.match(reportSource, /data-unslide-page="welcome"/);
+    const documentId = /<PresentationViewer documentId="([0-9a-f-]{36})" \/>/.exec(
+      reportSource,
+    )?.[1];
+    assert.ok(documentId, "scaffold places the viewer with a generated document ID");
     const starterCss = await readFile(resolve(projectRoot, "quarterly-review.css"), "utf8");
     assert.match(starterCss, /Optional starter styling/);
     assert.match(starterCss, /print-color-adjust:\s*exact/);
@@ -1078,6 +1080,32 @@ test("CLI init plans writes, applies explicit confirmation, and refuses conflict
     const repeat = await runCli(["init", "--name", "quarterly-review", "--yes"], projectRoot);
     assert.equal(repeat.exitCode, 0);
     assert.equal((repeat.value.init as Record<string, unknown>).status, "unchanged");
+    assert.equal(
+      await readFile(resolve(projectRoot, "quarterly-review.tsx"), "utf8"),
+      reportSource,
+      "re-running init keeps the scaffolded document ID",
+    );
+
+    const otherRoot = await mkdtemp(resolve(repositoryRoot, ".tmp", "unslide init other "));
+    try {
+      await runCli(["init", "--name", "quarterly-review", "--yes"], otherRoot);
+      const otherSource = await readFile(resolve(otherRoot, "quarterly-review.tsx"), "utf8");
+      assert.notEqual(
+        /documentId="([0-9a-f-]{36})"/.exec(otherSource)?.[1],
+        documentId,
+        "independent scaffolds get distinct document IDs",
+      );
+    } finally {
+      await rm(otherRoot, { recursive: true, force: true });
+    }
+
+    await writeFile(
+      resolve(projectRoot, "quarterly-review.tsx"),
+      reportSource.replace("Replace this page", "Edited page"),
+    );
+    const edited = await runCli(["init", "--name", "quarterly-review"], projectRoot);
+    assert.equal((edited.value.init as Record<string, unknown>).status, "conflict");
+    await writeFile(resolve(projectRoot, "quarterly-review.tsx"), reportSource);
 
     await writeFile(resolve(projectRoot, "quarterly-review.css"), "user-owned change\n");
     const conflict = await runCli(["init", "--name", "quarterly-review", "--yes"], projectRoot);

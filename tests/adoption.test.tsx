@@ -127,6 +127,7 @@ test(
         "package/dist/unslide/pdf-inspection.js",
         "package/dist/unslide/react.js",
         "package/dist/unslide/react.d.ts",
+        "package/dist/unslide/viewer.js",
         "package/docs/PROTOCOL.md",
         "package/docs/SUPPORT.md",
         "package/schema/unslide.schema.json",
@@ -212,9 +213,14 @@ test(
       assert.equal((creation.init as Record<string, unknown>).status, "created");
       const repeat = await runConsumerCli(consumerRoot, ["init", "--yes"]);
       assert.equal((repeat.init as Record<string, unknown>).status, "unchanged");
+      const scaffoldSource = await readFile(resolve(consumerRoot, "report.tsx"), "utf8");
+      assert.match(scaffoldSource, /from "unslide\/react"/);
+      assert.match(scaffoldSource, /<PresentationViewer documentId="[0-9a-f-]{36}" \/>/);
+      const scaffoldBuild = await runConsumerCli(consumerRoot, ["build", "report"]);
+      assert.equal((scaffoldBuild.report as Record<string, unknown>).status, "built");
       assert.match(
-        await readFile(resolve(consumerRoot, "report.tsx"), "utf8"),
-        /from "unslide\/react"/,
+        await readFile(resolve(consumerRoot, "artifacts", "report.html"), "utf8"),
+        /<script data-unslide-viewer="">/,
       );
       await assert.rejects(access(resolve(consumerRoot, "src", "unslide")), /ENOENT/);
       await assert.rejects(access(resolve(consumerRoot, "scripts", "capture.ts")), /ENOENT/);
