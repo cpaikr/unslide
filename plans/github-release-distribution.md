@@ -11,16 +11,18 @@ by its release URL. The npm registry and Release Please are retired.
 
 - Accepted in [D8](../docs/decisions/0008-github-release-distribution.md),
   which supersedes D6.
-- Implemented on branch `feat/github-release-distribution`: the bundle and
+- Implemented and merged: the bundle and
   consumer-certification script, the ported draft-first publisher, the
   manual-dispatch `release.yml`, `unslide --version`, the private package
   manifest, removal of Release Please, and the README install path and release
   runbook.
-- No GitHub Release carries a tarball yet. Release Please created the v0.1.1
-  Release without assets, v0.1.0 has only a tag, and npm 0.1.0 and 0.1.1 stay
-  as published.
-- Not exercised before merge: a dispatched candidate run, a real publication,
-  and installation from a real release URL.
+- v0.1.2 is the first release from this pipeline. Its tagged run passed every
+  job, including publication and the `published` job that installs from the
+  public release URL.
+- The older v0.1.1 Release has no assets, v0.1.0 has only a tag, and npm 0.1.0
+  and 0.1.1 stay as published.
+- Not exercised: a build-only candidate run without a tag, and recovery from an
+  interrupted publication.
 
 ## Decisions
 
@@ -55,11 +57,9 @@ by its release URL. The npm registry and Release Please are retired.
   permissions, and pins; `tests/adoption.test.tsx` assembles and certifies a
   real bundle; `tests/cli.test.tsx` covers `--version`.
 - `pnpm run validate` on the Linux CI reference path.
-- After merge: a build-only candidate run of `release.yml` on `main`.
+- The tagged `release.yml` run for a version, through its `published` job.
 
 ## Next action
 
-After merge, dispatch a candidate run and review its `unslide-release`
-artifact, then cut the first release with the steps in
-[docs/RELEASE.md](../docs/RELEASE.md#version-preparation-and-tagging) and
-confirm the `published` job installs it by URL.
+None. The plan is complete; later releases follow
+[docs/RELEASE.md](../docs/RELEASE.md#version-preparation-and-tagging).
