@@ -1,16 +1,14 @@
 import assert from "node:assert/strict";
-import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { access, mkdtemp, readFile, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
-import { promisify } from "node:util";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import test from "node:test";
 import { decode } from "@toon-format/toon";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
+import { assembleBundle, certifyConsumer, run } from "../scripts/release-bundle.mjs";
 
-const execFileAsync = promisify(execFile);
 const repositoryRoot = resolve(".");
 const repositoryManifest = JSON.parse(
   await readFile(resolve(repositoryRoot, "package.json"), "utf8"),
@@ -24,24 +22,18 @@ function shellQuote(value: string): string {
   return `'${value.replaceAll("'", `'"'"'`)}'`;
 }
 
-async function runConsumerCli(consumerRoot: string, arguments_: string[]) {
-  const { stdout, stderr } = await execFileAsync("pnpm", ["exec", "unslide", ...arguments_], {
-    cwd: consumerRoot,
-  });
-  assert.equal(stderr, "");
-  return decode(stdout) as Record<string, unknown>;
+function runConsumerCli(consumerRoot: string, arguments_: string[]) {
+  const result = run("pnpm", ["exec", "unslide", ...arguments_], { cwd: consumerRoot });
+  assert.equal(result.status, 0, result.stdout);
+  assert.equal(result.stderr, "");
+  return decode(result.stdout) as Record<string, unknown>;
 }
 
-async function runConsumerCliFailure(consumerRoot: string, arguments_: string[]) {
-  try {
-    await execFileAsync("pnpm", ["exec", "unslide", ...arguments_], { cwd: consumerRoot });
-    assert.fail(`Expected unslide ${arguments_.join(" ")} to fail`);
-  } catch (error) {
-    const failure = error as Error & { code?: number; stderr?: string; stdout?: string };
-    assert.equal(failure.code, 1);
-    assert.equal(failure.stderr, "");
-    return decode(failure.stdout ?? "") as Record<string, unknown>;
-  }
+function runConsumerCliFailure(consumerRoot: string, arguments_: string[]) {
+  const result = run("pnpm", ["exec", "unslide", ...arguments_], { cwd: consumerRoot });
+  assert.equal(result.status, 1, `Expected unslide ${arguments_.join(" ")} to fail`);
+  assert.equal(result.stderr, "");
+  return decode(result.stdout) as Record<string, unknown>;
 }
 
 function sha256(bytes: Uint8Array): string {
@@ -105,66 +97,18 @@ async function pixelAt(path: string, x: number, y: number): Promise<number[]> {
 
 test(
   "packed tooling initializes and runs from a clean external consumer",
-  { timeout: 90_000 },
+  { timeout: 180_000 },
   async () => {
-    const packageDirectory = await mkdtemp(resolve(tmpdir(), "unslide-adoption-package-"));
+    const bundleDirectory = await mkdtemp(resolve(tmpdir(), "unslide-adoption-bundle-"));
     const consumerRoot = await mkdtemp(resolve(tmpdir(), "unslide-adoption-consumer-"));
 
     try {
-      await execFileAsync("pnpm", ["pack", "--pack-destination", packageDirectory], {
-        cwd: repositoryRoot,
-      });
-      const tarballPath = resolve(
-        packageDirectory,
-        `${repositoryManifest.name}-${repositoryManifest.version}.tgz`,
-      );
-      const { stdout: tarListing } = await execFileAsync("tar", ["-tzf", tarballPath]);
-      const packedFiles = tarListing.trim().split("\n");
-      for (const required of [
-        "package/bin/unslide.mjs",
-        "package/dist/cli.js",
-        "package/dist/unslide/pdf.js",
-        "package/dist/unslide/pdf-inspection.js",
-        "package/dist/unslide/react.js",
-        "package/dist/unslide/react.d.ts",
-        "package/dist/unslide/viewer.js",
-        "package/docs/PROTOCOL.md",
-        "package/docs/SUPPORT.md",
-        "package/schema/unslide.schema.json",
-        "package/LICENSE",
-        "package/README.md",
-        "package/package.json",
-      ]) {
-        assert.ok(packedFiles.includes(required), `Missing packed file: ${required}`);
-      }
-      assert.equal(
-        packedFiles.some(
-          (path) =>
-            /^package\/(?:src|tests|scripts|\.vscode)\//.test(path) ||
-            /^package\/(?:AGENTS|PLAN|PRODUCT|ARCHITECTURE|tsconfig)/.test(path),
-        ),
-        false,
-      );
-      await writeFile(
-        resolve(consumerRoot, "package.json"),
-        `${JSON.stringify(
-          {
-            name: "unslide-clean-consumer",
-            private: true,
-            type: "module",
-            packageManager: "pnpm@11.12.0",
-            dependencies: { unslide: `file:${tarballPath}` },
-          },
-          null,
-          2,
-        )}\n`,
-      );
-      await writeFile(
-        resolve(consumerRoot, "pnpm-workspace.yaml"),
-        "engineStrict: true\nallowBuilds:\n  esbuild: true\n  msgpackr-extract: false\n",
-      );
-      await execFileAsync("pnpm", ["install"], { cwd: consumerRoot });
-      await execFileAsync("pnpm", ["install", "--frozen-lockfile"], { cwd: consumerRoot });
+      // The release workflow runs the same assembly and consumer certification;
+      // this test adds the deeper authoring, export, and protocol checks.
+      // Local development runs against uncommitted changes; the release
+      // workflow assembles from a clean tagged checkout.
+      assembleBundle(bundleDirectory, { allowDirty: true });
+      const { outputs } = certifyConsumer(bundleDirectory, consumerRoot);
 
       const installedPackage = await realpath(resolve(consumerRoot, "node_modules", "unslide"));
       assert.ok(installedPackage.startsWith(await realpath(consumerRoot)));
@@ -192,36 +136,29 @@ test(
         assert.equal(installedManifest.dependencies[name], repositoryManifest.dependencies[name]);
       }
 
-      const help = await runConsumerCli(consumerRoot, ["--help"]);
-      assert.match(String(help.bin), /\/bin\/unslide\.mjs$/);
+      assert.deepEqual(decode(outputs.version), {
+        name: repositoryManifest.name,
+        version: repositoryManifest.version,
+      });
+      const help = decode(outputs.help) as Record<string, unknown>;
+      assert.match(String(help.bin), /[\\/]bin[\\/]unslide\.mjs$/);
+      // pnpm's bin shim may invoke the package through its virtual-store path;
+      // either way the usage must name this consumer's installed executable.
+      const usage = /^'(.+)' <command>$/.exec(String(help.usage));
+      assert.ok(usage, `Unexpected usage: ${String(help.usage)}`);
+      const usagePath = usage[1] as string;
+      assert.equal(help.usage, `${shellQuote(usagePath)} <command>`);
+      assert.ok(usagePath.startsWith(await realpath(consumerRoot)));
+      assert.match(usagePath, /[\\/]node_modules[\\/]unslide[\\/]bin[\\/]unslide\.mjs$/);
       assert.equal(
-        help.usage,
-        `${shellQuote(resolve(await realpath(consumerRoot), "node_modules/unslide/bin/unslide.mjs"))} <command>`,
+        await realpath(usagePath),
+        await realpath(resolve(installedPackage, "bin", "unslide.mjs")),
       );
-      try {
-        await runConsumerCli(consumerRoot, []);
-        assert.fail("Consumer without configuration unexpectedly showed a project home view");
-      } catch (error) {
-        const failure = error as Error & { stdout?: string };
-        assert.match(failure.stdout ?? "", /project-not-found/);
-        assert.match(failure.stdout ?? "", /init/);
-      }
+      assert.match(outputs.home, /project-not-found/);
 
-      const plan = await runConsumerCli(consumerRoot, ["init"]);
-      assert.equal((plan.init as Record<string, unknown>).status, "planned");
-      const creation = await runConsumerCli(consumerRoot, ["init", "--yes"]);
-      assert.equal((creation.init as Record<string, unknown>).status, "created");
-      const repeat = await runConsumerCli(consumerRoot, ["init", "--yes"]);
-      assert.equal((repeat.init as Record<string, unknown>).status, "unchanged");
       const scaffoldSource = await readFile(resolve(consumerRoot, "report.tsx"), "utf8");
       assert.match(scaffoldSource, /from "unslide\/react"/);
       assert.match(scaffoldSource, /<PresentationViewer documentId="[0-9a-f-]{36}" \/>/);
-      const scaffoldBuild = await runConsumerCli(consumerRoot, ["build", "report"]);
-      assert.equal((scaffoldBuild.report as Record<string, unknown>).status, "built");
-      assert.match(
-        await readFile(resolve(consumerRoot, "artifacts", "report.html"), "utf8"),
-        /<script data-unslide-viewer="">/,
-      );
       await assert.rejects(access(resolve(consumerRoot, "src", "unslide")), /ENOENT/);
       await assert.rejects(access(resolve(consumerRoot, "scripts", "capture.ts")), /ENOENT/);
 
@@ -299,15 +236,15 @@ export default (
 `,
       );
 
-      const build = await runConsumerCli(consumerRoot, ["build", "report"]);
+      const build = runConsumerCli(consumerRoot, ["build", "report"]);
       assert.equal((build.report as Record<string, unknown>).status, "built");
-      const inspection = await runConsumerCli(consumerRoot, ["inspect", "report"]);
+      const inspection = runConsumerCli(consumerRoot, ["inspect", "report"]);
       assert.equal((inspection.report as Record<string, unknown>).pageCount, 1);
-      const capture = await runConsumerCli(consumerRoot, ["capture", "report"]);
+      const capture = runConsumerCli(consumerRoot, ["capture", "report"]);
       assert.equal((capture.report as Record<string, unknown>).pageCount, 1);
-      const exported = await runConsumerCli(consumerRoot, ["export", "report"]);
+      const exported = runConsumerCli(consumerRoot, ["export", "report"]);
       assert.equal((exported.report as Record<string, unknown>).pageCount, 1);
-      const pdfInspection = await runConsumerCli(consumerRoot, ["inspect-pdf", "report"]);
+      const pdfInspection = runConsumerCli(consumerRoot, ["inspect-pdf", "report"]);
       assert.equal((pdfInspection.report as Record<string, unknown>).pageCount, 1);
 
       const html = await readFile(resolve(consumerRoot, "artifacts", "report.html"), "utf8");
@@ -350,8 +287,8 @@ export default (
       assert.deepEqual([firstPdfPng.readUInt32BE(16), firstPdfPng.readUInt32BE(20)], [960, 540]);
       assert.deepEqual(await pixelAt(pdfPngPath, 10, 10), [23, 59, 44, 255]);
 
-      await runConsumerCli(consumerRoot, ["export", "report"]);
-      await runConsumerCli(consumerRoot, ["inspect-pdf", "report"]);
+      runConsumerCli(consumerRoot, ["export", "report"]);
+      runConsumerCli(consumerRoot, ["inspect-pdf", "report"]);
       const secondContract = await pdfContract(new Uint8Array(await readFile(pdfPath)));
       assert.deepEqual(secondContract, firstContract);
       assert.equal(sha256(await readFile(pdfPngPath)), sha256(firstPdfPng));
@@ -360,7 +297,7 @@ export default (
         resolve(consumerRoot, "artifacts", "report.html"),
         html.replace('name="unslide-protocol" content="1"', 'name="unslide-protocol" content="2"'),
       );
-      const artifactVersion = await runConsumerCliFailure(consumerRoot, ["inspect", "report"]);
+      const artifactVersion = runConsumerCliFailure(consumerRoot, ["inspect", "report"]);
       assert.match(
         JSON.stringify(artifactVersion),
         /Unsupported artifact protocol version.*automatic migration is not available/,
@@ -371,13 +308,13 @@ export default (
         configPath,
         (await readFile(configPath, "utf8")).replace('"version": 1', '"version": 2'),
       );
-      const configVersion = await runConsumerCliFailure(consumerRoot, []);
+      const configVersion = runConsumerCliFailure(consumerRoot, []);
       assert.match(
         JSON.stringify(configVersion),
         /Unsupported unslide\.json version 2.*automatic migration is not available/,
       );
     } finally {
-      await rm(packageDirectory, { recursive: true, force: true });
+      await rm(bundleDirectory, { recursive: true, force: true });
       await rm(consumerRoot, { recursive: true, force: true });
     }
   },

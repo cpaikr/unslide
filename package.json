@@ -1,6 +1,7 @@
 {
   "name": "unslide",
   "version": "0.1.1",
+  "private": true,
   "description": "Code-first tooling for explicit fixed-page HTML reports and structurally validated PDF output.",
   "keywords": [
     "html",
@@ -41,10 +42,6 @@
     "./schema/unslide.json": "./schema/unslide.schema.json",
     "./protocol.md": "./docs/PROTOCOL.md",
     "./support.md": "./docs/SUPPORT.md"
-  },
-  "publishConfig": {
-    "access": "public",
-    "registry": "https://registry.npmjs.org/"
   },
   "scripts": {
     "build:package": "node scripts/clean-package.mjs && tsc -p tsconfig.build.json",

@@ -112,9 +112,11 @@ agents and, in a later stage, saved into the file.
 [D7](docs/decisions/0007-built-in-presentation-viewer.md) records its scope;
 viewer UI and notes never reach print, capture, or PDF.
 
-Stable behavior is distributed as the public `unslide` npm package. The
-package remains 0.x until independent consumers justify a 1.0 compatibility
-promise. Optional visual recipes may be distributed only as editable,
+Stable behavior is distributed as the `unslide` package tarball attached to
+public GitHub Releases
+([D8](docs/decisions/0008-github-release-distribution.md)); the npm registry
+receives no new versions. The package remains 0.x until independent consumers
+justify a 1.0 compatibility promise. Optional visual recipes may be distributed only as editable,
 report-owned source.
 
 ## Deferred Capability Gates

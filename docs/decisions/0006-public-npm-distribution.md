@@ -2,7 +2,7 @@
 
 Date: 2026-07-14
 
-Status: accepted
+Status: superseded by [D8](0008-github-release-distribution.md)
 
 ## Context
 

@@ -53,10 +53,14 @@ Before writing Effect code, run `effect-solutions list`, then `effect-solutions 
 
 ## Release and Publishing
 
-- Release Please owns normal version bumps, `CHANGELOG.md`, source tags, and
-  GitHub Releases. Do not edit those generated artifacts manually outside the
-  documented bootstrap or fallback path.
-- Use Conventional Commits. Before 1.0, `feat:` and `fix:` produce patch
-  releases; `!` or a `BREAKING CHANGE:` footer produces a minor release.
+- GitHub Releases are the only distribution channel; never publish to the npm
+  registry. The release workflow publishes `unslide-<version>.tgz`,
+  `SHA256SUMS`, and `release-manifest.json` and nothing else.
+- `package.json` owns the version. Version changes, source tags, workflow
+  dispatches, and GitHub Releases are explicit maintainer actions; ordinary
+  implementation work does not perform them.
+- Use Conventional Commits; they do not select versions. Before 1.0,
+  compatible changes advance patch and public-contract breaks advance minor.
 - A version `x.y.z` must be published only from the matching `vx.y.z` source
-  tag. The release workflow publishes the npm package and no other artifact.
+  tag. Published tags and assets are immutable; corrections use a new version.
+- `CHANGELOG.md` is frozen history through 0.1.1; do not add entries.
