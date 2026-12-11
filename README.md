@@ -15,9 +15,9 @@ design system.
 Unslide is installed per project from a package tarball attached to its
 [GitHub Releases](https://github.com/cpaikr/unslide/releases). It is not
 published to the npm registry; the registry's 0.1.0 and 0.1.1 are earlier
-versions that receive no updates. The v0.1.1 GitHub Release carries no
-tarball and v0.1.0 has only a tag, so if no release lists an
-`unslide-<version>.tgz` asset, no installable release exists yet.
+versions that receive no updates. v0.1.2 is the first release that carries an
+`unslide-<version>.tgz` asset; the older v0.1.1 release and v0.1.0 tag have
+none and cannot be installed this way.
 
 ### Prerequisites
 

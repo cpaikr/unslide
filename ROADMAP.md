@@ -3,7 +3,6 @@
 ## Current
 
 - [Built-in presentation viewer](plans/presentation-viewer.md)
-- [GitHub Release distribution](plans/github-release-distribution.md)
 
 ## Plans
 
