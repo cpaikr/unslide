@@ -47,6 +47,6 @@ export function assembleBundle(
 export function certifyConsumer(
   directory: string,
   consumerRoot: string,
-  options?: { specifier?: string; sourceSha?: string },
+  options?: { specifier?: string; sourceSha?: string; reactVersion?: string },
 ): { manifest: ReleaseManifest; tarball: string; outputs: ConsumerOutputs };
 export function downloadRelease(directory: string): Promise<void>;

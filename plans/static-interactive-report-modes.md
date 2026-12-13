@@ -228,6 +228,13 @@ final `$code-review` with no unresolved actionable findings.
   already executes as trusted caller code during build.
 - A second authoring adapter or generalized renderer/plugin seam.
 
+## Open questions
+
+- The [presentation viewer](presentation-viewer.md) landed after this plan was
+  written. Both starters and both proof reports place its inline script, which
+  the static policy above would reject. Goal 1 must decide whether static mode
+  accepts the package-owned viewer script or static scaffolds omit it.
+
 ## Next action
 
 After the consumer report authoring plan is complete and this plan becomes

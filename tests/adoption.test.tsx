@@ -118,7 +118,10 @@ test(
       // Local development runs against uncommitted changes; the release
       // workflow assembles from a clean tagged checkout.
       assembleBundle(bundleDirectory, { allowDirty: true });
-      const { outputs } = certifyConsumer(bundleDirectory, consumerRoot);
+      const { outputs } = certifyConsumer(bundleDirectory, consumerRoot, {
+        // The oldest accepted peer, so the suite covers both ends of the range.
+        reactVersion: "19.1.0",
+      });
 
       const commonJsTypecheckRoot = resolve(consumerRoot, "commonjs-typecheck");
       await mkdir(commonJsTypecheckRoot);
@@ -126,17 +129,31 @@ test(
         resolve(commonJsTypecheckRoot, "package.json"),
         `${JSON.stringify({ private: true }, null, 2)}\n`,
       );
-      runConsumerCli(commonJsTypecheckRoot, [
-        "init",
-        "--name",
-        "typed-review",
-        "--starter",
-        "business-report",
-        "--yes",
-      ]);
+      // `pnpm exec` in a nested package does not see its parent's binaries, so
+      // run the installed entry points directly.
+      const installedModules = resolve(consumerRoot, "node_modules");
+      const commonJsInit = run(
+        "node",
+        [
+          resolve(installedModules, "unslide", "bin", "unslide.mjs"),
+          "init",
+          "--name",
+          "typed-review",
+          "--starter",
+          "business-report",
+          "--yes",
+        ],
+        { cwd: commonJsTypecheckRoot },
+      );
+      assert.equal(commonJsInit.status, 0, commonJsInit.stdout);
       const commonJsTypecheck = run(
-        "pnpm",
-        ["exec", "tsc", "--noEmit", "-p", "typed-review/tsconfig.json"],
+        "node",
+        [
+          resolve(installedModules, "typescript", "bin", "tsc"),
+          "--noEmit",
+          "-p",
+          "typed-review/tsconfig.json",
+        ],
         { cwd: commonJsTypecheckRoot },
       );
       assert.equal(commonJsTypecheck.status, 0, commonJsTypecheck.stdout);

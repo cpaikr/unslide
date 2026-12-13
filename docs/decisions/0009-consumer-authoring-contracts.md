@@ -69,7 +69,7 @@ linked consumer evidence changes in the same implementation slice.
 
 React and React DOM move from private package copies to matching required
 consumer peers in the supported React 19 range. Packed-consumer validation must
-prove one React identity with an accepted newer pair, automatic JSX runtime
+prove one React identity with an accepted pair other than the repository's own, automatic JSX runtime
 use, caller type checking, both source-export forms, and the asset contract
 before this is released.
 

@@ -209,9 +209,14 @@ export function assembleBundle(directory, { allowDirty = false } = {}) {
  * Installs the bundle's tarball into an empty consumer project with lifecycle
  * scripts disabled, then checks identity, help, and an init + build round trip.
  * `specifier` defaults to the verified local tarball; pass a release URL to
- * exercise the published installation path.
+ * exercise the published installation path. `reactVersion` selects the React
+ * peer pair and defaults to the one this repository develops against.
  */
-export function certifyConsumer(directory, consumerRoot, { specifier, sourceSha } = {}) {
+export function certifyConsumer(
+  directory,
+  consumerRoot,
+  { specifier, sourceSha, reactVersion = source.devDependencies.react } = {},
+) {
   const { manifest } = verifyBundle(directory, sourceSha);
   const tarball = resolve(directory, manifest.package.file);
   mkdirSync(consumerRoot, { recursive: true });
@@ -226,7 +231,7 @@ export function certifyConsumer(directory, consumerRoot, { specifier, sourceSha 
   const pnpm = (args) => checked("pnpm", args, { cwd: consumerRoot });
   const pinned = (name) => `${name}@${source.devDependencies[name]}`;
   // React is a peer dependency; the types and compiler are what README asks authors to install.
-  pnpm(["add", "--ignore-scripts", ...["react", "react-dom"].map(pinned)]);
+  pnpm(["add", "--ignore-scripts", `react@${reactVersion}`, `react-dom@${reactVersion}`]);
   pnpm([
     "add",
     "--save-dev",
