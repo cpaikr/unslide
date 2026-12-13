@@ -2,9 +2,11 @@ import { Cause, Data, Effect } from "effect";
 import type { ArtifactDiagnostic } from "./protocol.js";
 
 export type OperationalErrorCode =
+  | "usage"
   | "artifact-invalid"
   | "artifact-not-found"
   | "browser-not-installed"
+  | "source-not-found"
   | "command-failed";
 
 export class ProjectNotFound extends Data.TaggedError("ProjectNotFound")<{
@@ -38,6 +40,18 @@ export class CommandFailure extends Data.TaggedError("CommandFailure")<{
   readonly report?: string;
 }> {}
 
+export class InitOperationFailure extends Data.TaggedError("InitOperationFailure")<{
+  readonly cause: unknown;
+  readonly files: ReadonlyArray<{
+    readonly path: string;
+    readonly state: "created" | "unchanged" | "failed" | "not-started";
+  }>;
+  readonly message: string;
+  readonly projectRoot: string;
+  readonly reportName: string;
+  readonly starter: "minimal" | "business-report";
+}> {}
+
 export interface CommandFailureContext {
   readonly artifact?: "html" | "pdf";
   readonly code?: OperationalErrorCode;
@@ -47,6 +61,10 @@ export interface CommandFailureContext {
 }
 
 export function errorMessage(error: unknown): string {
+  if (error instanceof AggregateError) {
+    const details = error.errors.map(errorMessage).filter((detail) => detail !== error.message);
+    return details.length === 0 ? error.message : `${error.message}: ${details.join("; ")}`;
+  }
   if (
     error instanceof Error &&
     "_tag" in error &&
@@ -60,7 +78,12 @@ export function errorMessage(error: unknown): string {
 }
 
 export function isMissingFileError(error: unknown): boolean {
-  if (error instanceof Error && "code" in error && error.code === "ENOENT") return true;
+  if (
+    error instanceof Error &&
+    "code" in error &&
+    (error.code === "ENOENT" || error.code === "ENOTDIR")
+  )
+    return true;
   return (
     typeof error === "object" &&
     error !== null &&
@@ -79,9 +102,11 @@ function classifiedCode(cause: unknown): OperationalErrorCode | undefined {
     typeof cause === "object" &&
     cause !== null &&
     "cliCode" in cause &&
-    (cause.cliCode === "artifact-invalid" ||
+    (cause.cliCode === "usage" ||
+      cause.cliCode === "artifact-invalid" ||
       cause.cliCode === "artifact-not-found" ||
       cause.cliCode === "browser-not-installed" ||
+      cause.cliCode === "source-not-found" ||
       cause.cliCode === "command-failed")
   ) {
     return cause.cliCode;
@@ -133,7 +158,8 @@ export function isCliFailure(error: unknown): error is CliFailure {
     error._tag === "ProjectNotFound" ||
     error._tag === "ProjectConfigFailure" ||
     error._tag === "ReportNotFound" ||
-    error._tag === "CommandFailure"
+    error._tag === "CommandFailure" ||
+    error._tag === "InitOperationFailure"
   );
 }
 
@@ -191,4 +217,9 @@ export function mapCommandFailure<A, E, R>(
   );
 }
 
-export type CliFailure = ProjectNotFound | ProjectConfigFailure | ReportNotFound | CommandFailure;
+export type CliFailure =
+  | ProjectNotFound
+  | ProjectConfigFailure
+  | ReportNotFound
+  | CommandFailure
+  | InitOperationFailure;

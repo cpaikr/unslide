@@ -44,6 +44,8 @@ const packedFiles = [
   "package/dist/unslide/react.js",
   "package/dist/unslide/react.d.ts",
   "package/dist/unslide/viewer.js",
+  "package/docs/CLI.md",
+  "package/docs/GUIDE.md",
   "package/docs/PROTOCOL.md",
   "package/docs/SUPPORT.md",
   "package/schema/unslide.schema.json",

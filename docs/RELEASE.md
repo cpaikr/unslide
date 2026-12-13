@@ -31,8 +31,9 @@ Before publication, the release workflow requires for the exact source commit:
 - an exact bundle from `assemble`: packed inventory and identity, manifest,
   and checksums, verified again by every later job; and
 - clean-consumer certification from `certify` on a fresh runner: the tarball
-  checksum is verified against `SHA256SUMS`, the tarball is installed with
-  `pnpm add --ignore-scripts` into an empty project, and `unslide --version`,
+  checksum is verified against `SHA256SUMS`, the React peers, the tarball, and
+  the authoring types are installed with `pnpm add --ignore-scripts` into an
+  empty project, and `unslide --version`,
   `--help`, the no-project home view, `init`, and `build report` must succeed
   with the expected identity.
 

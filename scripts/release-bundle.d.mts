@@ -13,15 +13,11 @@ export interface CommandResult {
   error?: Error;
 }
 
-export interface ConsumerOutputs {
-  version: string;
-  help: string;
-  home: string;
-  initPlan: string;
-  initCreate: string;
-  initRepeat: string;
-  build: string;
-}
+/** Decoded result envelopes from each certified CLI invocation. */
+export type ConsumerOutputs = Record<
+  "version" | "help" | "home" | "initPlan" | "initCreate" | "initRepeat" | "build",
+  Record<string, unknown>
+>;
 
 export const repositoryRoot: string;
 export const packageName: string;
@@ -51,6 +47,6 @@ export function assembleBundle(
 export function certifyConsumer(
   directory: string,
   consumerRoot: string,
-  options?: { specifier?: string; sourceSha?: string },
+  options?: { specifier?: string; sourceSha?: string; reactVersion?: string },
 ): { manifest: ReleaseManifest; tarball: string; outputs: ConsumerOutputs };
 export function downloadRelease(directory: string): Promise<void>;

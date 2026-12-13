@@ -53,11 +53,14 @@ shasum -a 256 -c SHA256SUMS
 ```
 
 On Linux, `sha256sum -c SHA256SUMS` is equivalent. Stop if the check does not
-print `OK`. Then add the same release URL as a development dependency and
-install the package-matched browser:
+print `OK`. Then make the project an ES module package, install the React 19 peer
+dependencies, add the same release URL as a development dependency with the
+authoring types, and install the package-matched browser:
 
 ```sh
-pnpm add -D "$BASE/unslide-$VERSION.tgz"
+pnpm pkg set type=module
+pnpm add react react-dom
+pnpm add -D "$BASE/unslide-$VERSION.tgz" typescript @types/node @types/react
 pnpm dlx playwright@1.65.2 install chromium
 ```
 
@@ -92,34 +95,53 @@ pnpm exec unslide init
 pnpm exec unslide init --yes
 ```
 
-The first command is a dry run. The confirmed command creates
-`unslide.json`, `report.tsx`, and removable starter `report.css`; it never
-overwrites files with different contents.
+The first command is a dry run. The confirmed command creates a source-only
+`unslide.json`, `report.tsx`, removable starter `report.css`, and a safe
+`.gitignore` when one does not exist. It never overwrites files with different
+contents.
+
+Choose the multi-page teaching starter or add a report to an existing project:
+
+```sh
+pnpm exec unslide init --starter business-report --yes
+pnpm exec unslide add quarterly-review --starter business-report
+pnpm exec unslide add quarterly-review --starter business-report --yes
+pnpm exec tsc --noEmit -p quarterly-review/tsconfig.json
+```
+
+`init` and `add` are dry runs without `--yes`. `add` reports every starter-file
+conflict before writing and leaves the existing project unchanged on failure.
 
 Build and inspect the report:
 
 ```sh
-pnpm exec unslide build report
-pnpm exec unslide inspect report
-pnpm exec unslide capture report
-pnpm exec unslide export report
-pnpm exec unslide inspect-pdf report
+pnpm exec unslide review report --page-id welcome
+pnpm exec unslide review report
+pnpm exec unslide review report --pdf
 ```
 
-`capture` and `export` consume existing HTML, and `inspect-pdf` consumes
-an existing PDF. Rebuild upstream artifacts after changing source. Export
-waits boundedly for static resources activated by print media, then checks PDF
-structure; it does not establish visual fidelity. Inspect every PDF-native page
-image. The tooling does not measure or repair content fit, although page-count
-validation can reveal unintended print fragmentation.
+`review` rebuilds HTML, validates the complete artifact, captures the requested
+scope, and optionally exports and captures the actual PDF. Its manifest records
+direct paths and hashes for the completed evidence. It does not establish
+visual fidelity: inspect every recorded HTML and PDF-native page image.
+
+Primitive `build`, `inspect`, `capture`, `export`, and `inspect-pdf` commands
+remain independently usable. They intentionally do not refresh their upstream
+artifacts. The packaged [authoring guide](docs/GUIDE.md) follows the business
+starter through realistic source structure and delivery; the compact
+[CLI workflow reference](docs/CLI.md) distinguishes primitive, composed,
+configured, and standalone-artifact paths.
 
 ## Authoring Contract
 
-A report exports a complete React `<html>` document and marks each page with
-the versioned [HTML artifact protocol](docs/PROTOCOL.md). Ordinary values and
-collections flow into report source without a Unslide data model. Local assets
-can be explicitly inlined through `unslide/react`; recognized unresolved
-resource dependencies are rejected by the first-party writer.
+A report exports a complete React `<html>` document as either a created element
+or a synchronous zero-prop component and marks each page with the versioned
+[HTML artifact protocol](docs/PROTOCOL.md). Ordinary values and collections
+flow into report source without a Unslide data model. `unslide/react` publishes
+the `ReportSource` type plus `readTextAsset` and `inlineAsset`; the helpers
+accept paths or source-relative `file:` URLs, and binary inlining supports
+common image, WOFF, WOFF2, TTF, and OTF formats. Recognized unresolved resource
+dependencies are rejected by the first-party writer.
 
 HTML remains independently viewable without React, Node.js, Playwright, or a
 server. PDF and inspection images are derived delivery evidence, not parallel
@@ -131,9 +153,12 @@ supported inputs. Print color adjustment is report-owned CSS, and exact color
 reproduction across rendering environments is not guaranteed.
 
 The project [JSON Schema](schema/unslide.schema.json) rejects unknown fields.
+Each report requires only `source`; conventional HTML, PDF, capture, and
+PDF-capture paths are derived by report name unless explicitly overridden.
 Configuration loading additionally rejects paths that escape the project root
-and overlapping source and output paths. Visual choices do not belong in
-configuration.
+and overlapping source and output paths. A missing source is report state and
+does not block discovery or work on another report. Visual choices do not
+belong in configuration.
 
 ## Presenting and Notes
 
@@ -190,11 +215,15 @@ browser console names any offending element.
 ## CLI Automation Contract
 
 With no command, `unslide` discovers the nearest `unslide.json` from the
-current directory or its parents and lists configured reports.
-`htmlStatus: present|missing` reports only whether the configured HTML path
-exists; it does not claim freshness.
+current directory or its parents and lists configured reports. Each report
+includes absolute source, HTML, PDF, capture, PDF-capture, and review-manifest
+path state. Existence and modification time are observations only; they do not
+claim freshness.
 
-Every invocation writes one TOON document to stdout:
+Every invocation writes one result-schema-v1 document followed by one newline.
+TOON is the default; `--format json` selects compact JSON. Both encodings decode
+to the same envelope with `toolVersion`, `command`, `status`, `result` or
+`error`, and always-present `warnings`, `timings`, and `help` arrays.
 
 | Exit | Meaning                        |
 | ---- | ------------------------------ |
@@ -206,7 +235,7 @@ Default stderr is empty. Operational failures use an `error` record with a
 stable `code`, a concise `message`, and relevant structured context. The
 current operational codes are `project-not-found`,
 `project-config-unreadable`, `project-config-invalid`,
-`report-not-found`, `artifact-not-found`, `artifact-invalid`,
+`report-not-found`, `source-not-found`, `artifact-not-found`, `artifact-invalid`,
 `browser-not-installed`, and `command-failed`. Usage errors use
 `code: usage` with exit 2.
 
@@ -216,20 +245,24 @@ values still fail when combined with help; help bypasses only missing required
 values. Commands returned in `help` are complete and should be run as
 written.
 
-| Option                           | Contract                                                                                     |
-| -------------------------------- | -------------------------------------------------------------------------------------------- |
-| `--log-level <off\|info\|debug>` | Overrides `UNSLIDE_LOG_LEVEL`; default `off`                                                 |
-| `--full`                         | Available only to `inspect`, `capture`, and `export`; removes authored-diagnostic truncation |
+| Option                           | Contract                                                                                               |
+| -------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| `--format <toon\|json>`          | Selects the result encoding; may appear once before or after the command                               |
+| `--log-level <off\|info\|debug>` | Overrides `UNSLIDE_LOG_LEVEL`; default `off`                                                           |
+| `--full`                         | Available only to `inspect`, `capture`, `export`, and `review`; removes authored-diagnostic truncation |
 
 Default diagnostics show at most 10 issues and 1,000 Unicode characters per
 authored message or resource, with exact totals. `--full` never exposes raw
 dependency causes, but it may reveal complete report-authored text and resource
 identifiers.
 
-Enabled logging writes newline-delimited Effect JSON to stderr while leaving
-TOON stdout unchanged. `info` records major phases; `debug` adds detailed
-lifecycle and Effect-cause evidence. Logging and `--full` output can contain
-local paths or authored content and should be handled as sensitive diagnostics.
+Enabled logging writes newline-delimited Effect JSON to stderr without
+changing the selected stdout result. Report-authored console calls and React
+warnings are isolated from both automation channels by default and appear only
+as bounded structured debug records. `info` records major phases; `debug` adds
+detailed lifecycle and Effect-cause evidence. Logging and `--full` output can
+contain local paths or authored content and should be handled as sensitive
+diagnostics.
 
 ## Package Surface and Compatibility
 
@@ -239,6 +272,8 @@ The public package exposes only:
 - `unslide/react` for React authoring, local-asset helpers, and the optional
   presentation viewer;
 - the project [JSON Schema](schema/unslide.schema.json);
+- the packaged [authoring guide](docs/GUIDE.md) and
+  [CLI workflow reference](docs/CLI.md);
 - the [artifact protocol](docs/PROTOCOL.md); and
 - the [supported delivery contract](docs/SUPPORT.md).
 
@@ -275,6 +310,10 @@ See the
 [Repository Workflow](https://github.com/cpaikr/unslide/blob/main/docs/WORKFLOW.md)
 for proof-report commands, generated artifacts, packed-consumer testing, and
 visual inspection requirements.
+
+The consumer-authoring contracts are documented in
+[CLI Commands](docs/COMMANDS.md), [Result and Manifest Model](docs/RESULTS.md),
+and [React Authoring](docs/AUTHORING.md).
 
 Repository-only documentation has one responsibility per file:
 

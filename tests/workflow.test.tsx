@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { resolve } from "node:path";
+import { relative, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import test from "node:test";
 import { chromium } from "playwright";
@@ -11,8 +11,11 @@ import { inlineAsset, readTextAsset } from "../src/unslide/assets.js";
 import { writeReportHtml as writeReportHtmlEffect } from "../src/unslide/render.js";
 import { runUnslide } from "./runtime.js";
 
-const captureHtmlPages = (input: string, output: string) =>
-  runUnslide(captureHtmlPagesEffect(input, output));
+const captureHtmlPages = (
+  input: string,
+  output: string,
+  selector?: Parameters<typeof captureHtmlPagesEffect>[2],
+) => runUnslide(captureHtmlPagesEffect(input, output, selector));
 const writeReportHtml = (options: Parameters<typeof writeReportHtmlEffect>[0]) =>
   runUnslide(writeReportHtmlEffect(options));
 
@@ -99,6 +102,8 @@ test("inlines report-owned raster, SVG, and font assets and reads CSS", async ()
     const pngPath = resolve(directory, "pixel.png");
     const svgPath = resolve(directory, "mark.svg");
     const fontPath = resolve(directory, "report.woff2");
+    const ttfPath = resolve(directory, "report.ttf");
+    const otfPath = resolve(directory, "report.OTF");
     await writeFile(cssPath, ".mark { width: 20px; }");
     await writeFile(
       pngPath,
@@ -115,12 +120,16 @@ test("inlines report-owned raster, SVG, and font assets and reads CSS", async ()
       resolve("tests/fixtures/assets/codicon-subset.woff2.b64"),
     );
     await writeFile(fontPath, Buffer.from(fontFixture.trim(), "base64"));
+    await writeFile(ttfPath, "ttf fixture");
+    await writeFile(otfPath, "otf fixture");
 
-    const [css, png, svg, font] = await Promise.all([
-      readTextAsset(cssPath),
-      inlineAsset(pngPath),
+    const [css, png, svg, font, ttf, otf] = await Promise.all([
+      readTextAsset(relative(process.cwd(), cssPath)),
+      inlineAsset(pathToFileURL(pngPath)),
       inlineAsset(svgPath),
       inlineAsset(fontPath),
+      inlineAsset(pathToFileURL(ttfPath)),
+      inlineAsset(pathToFileURL(otfPath)),
     ]);
     const outputPath = resolve(directory, "report.html");
     await writeReportHtml({
@@ -148,6 +157,8 @@ test("inlines report-owned raster, SVG, and font assets and reads CSS", async ()
     assert.match(html, /data:image\/png;base64,/);
     assert.match(html, /data:image\/svg\+xml;base64,/);
     assert.match(html, /data:font\/woff2;base64,/);
+    assert.match(ttf, /^data:font\/ttf;base64,/);
+    assert.match(otf, /^data:font\/otf;base64,/);
     assert.match(html, /<svg aria-label="inline vector">/);
     assert.match(html, /\.mark \{ width: 20px; \}/);
 
@@ -211,6 +222,14 @@ test("rejects unresolved local and network resource dependencies", async () => {
     await assert.rejects(
       inlineAsset(resolve(directory, "asset.txt")),
       /unsupported local asset type/,
+    );
+    await assert.rejects(
+      readTextAsset(new URL("https://example.invalid/report.css")),
+      /must use the file: scheme/,
+    );
+    await assert.rejects(
+      inlineAsset(new URL("https://example.invalid/report.png")),
+      /must use the file: scheme/,
     );
   } finally {
     await rm(directory, { recursive: true, force: true });
@@ -318,6 +337,69 @@ test("captures one PNG per page without deleting unrelated output", async () => 
       assert.deepEqual([...png.subarray(0, 8)], [137, 80, 78, 71, 13, 10, 26, 10]);
       assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [480, 300]);
     }
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("focused capture validates the artifact and replaces the managed set with its exact scope", async () => {
+  const directory = await mkdtemp(resolve(tmpdir(), "unslide-focused-capture-"));
+  const outputDirectory = resolve(directory, "captures");
+
+  try {
+    const inputPath = await createTestReport(directory);
+    await captureHtmlPages(inputPath, outputDirectory);
+    await writeFile(resolve(outputDirectory, "keep.txt"), "keep this file");
+
+    await assert.rejects(
+      captureHtmlPages(inputPath, outputDirectory, { kind: "page-id", id: "missing" }),
+      /HTML page ID "missing" does not exist/,
+    );
+    assert.deepEqual((await readdir(outputDirectory)).sort(), [
+      "keep.txt",
+      "page-01.png",
+      "page-02.png",
+    ]);
+
+    const focused = await captureHtmlPages(inputPath, outputDirectory, {
+      kind: "page-number",
+      number: 2,
+    });
+    assert.deepEqual(
+      focused.pages.map(({ id, index }) => ({ id, index })),
+      [{ id: "beta", index: 1 }],
+    );
+    assert.deepEqual((await readdir(outputDirectory)).sort(), ["keep.txt", "page-02.png"]);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("focused capture validates geometry for unselected pages before publishing", async () => {
+  const directory = await mkdtemp(resolve(tmpdir(), "unslide-focused-geometry-"));
+  const outputDirectory = resolve(directory, "captures");
+  try {
+    const inputPath = resolve(directory, "report.html");
+    await writeReportHtml({
+      document: (
+        <TestDocument
+          styles={`
+            body { margin: 0; }
+            [data-unslide-page] { width: 480px; height: 300px; }
+            [data-unslide-page="beta"] { display: none; }
+          `}
+        />
+      ),
+      outputPath: inputPath,
+    });
+    await mkdir(outputDirectory);
+    await writeFile(resolve(outputDirectory, "page-01.png"), "prior evidence");
+
+    await assert.rejects(
+      captureHtmlPages(inputPath, outputDirectory, { kind: "page-id", id: "alpha" }),
+      /Page "beta".*no visible capture area/,
+    );
+    assert.equal(await readFile(resolve(outputDirectory, "page-01.png"), "utf8"), "prior evidence");
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
