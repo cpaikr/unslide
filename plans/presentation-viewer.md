@@ -14,13 +14,15 @@ Saving notes into the HTML file itself is the follow-on plan,
 ## Current state
 
 - Scope accepted in [D7](../docs/decisions/0007-built-in-presentation-viewer.md).
-- Scope items 1 to 8 are implemented on branch `feat/presentation-viewer`:
+- This plan is complete. Scope items 1 to 8 are merged and shipped in v0.1.2:
   `PresentationViewer` in `unslide/react` (`src/unslide/viewer.ts`), the
-  `unslide init` scaffold, both proof reports, `docs/PROTOCOL.md`,
-  `README.md`, and current-state product, design, architecture, and support
-  docs.
-- Local evidence is listed under Validation. Not yet run: `pnpm run validate`
-  on the Linux CI reference path and the manual check in desktop Chrome.
+  scaffold, both proof reports, and the protocol, reader, and product docs. The
+  later `business-report` starter also places the viewer.
+- `pnpm run validate` passes on the Linux CI path. Every regenerated HTML and
+  PDF page image of both proof reports was inspected.
+- The manual check passed in desktop Chrome on Windows against a `file://`
+  report: present, navigate, annotate, copy, download, full screen, rebuild,
+  and reopen with the note still attached.
 
 ## Decisions
 
@@ -180,6 +182,5 @@ None for this plan.
 
 ## Next action
 
-Run `pnpm run validate` on the CI reference path, inspect the regenerated
-proof-report images, and do the manual desktop Chrome check; then close this
-plan and update `ROADMAP.md`.
+None. [Viewer in-file save](viewer-in-file-save.md) waits for evidence from real
+meetings.

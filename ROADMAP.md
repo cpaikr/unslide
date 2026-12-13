@@ -2,7 +2,7 @@
 
 ## Current
 
-- [Built-in presentation viewer](plans/presentation-viewer.md)
+_None._
 
 ## Plans
 
