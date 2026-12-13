@@ -1,9 +1,8 @@
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
-import { encode } from "@toon-format/toon";
 import { Clock, Effect, Exit, FileSystem, Option } from "effect";
-import type { CommandName, HelpResult, OutputFormat } from "./cli-command.js";
+import type { CommandName, HelpResult } from "./cli-command.js";
 import type { ReportConfig } from "./config.js";
 
 const packageJson = createRequire(import.meta.url)("../../package.json") as {
@@ -352,13 +351,8 @@ export function errorEnvelope(
   };
 }
 
-export function encodeEnvelope(format: OutputFormat, envelope: ResultEnvelope): string {
-  const encoded = format === "json" ? JSON.stringify(envelope) : encode(envelope);
-  return `${encoded}\n`;
-}
-
-export function writeEnvelope(format: OutputFormat, envelope: ResultEnvelope): void {
-  process.stdout.write(encodeEnvelope(format, envelope));
+export function encodeEnvelope(envelope: ResultEnvelope): string {
+  return `${JSON.stringify(envelope)}\n`;
 }
 
 export const fileEvidence = Effect.fn("results.fileEvidence")(function* (path: string) {

@@ -36,7 +36,7 @@ The adoption follows these constraints:
   published contract.
 - Use top-level v4 modules. An `effect/unstable/*` dependency requires new
   evidence and an update to this decision before adoption.
-- Preserve the existing CLI parser, TOON stdout, default-empty stderr, and
+- Preserve the existing CLI parser, structured stdout, default-empty stderr, and
   0/1/2 exit behavior. Do not replace it with Effect's CLI module. Explicit
   `info` or `debug` logging may install Effect's JSON logger on stderr; its
   pre-release event shape is diagnostic rather than a published contract.

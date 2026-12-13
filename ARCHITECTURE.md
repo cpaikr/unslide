@@ -100,7 +100,7 @@ is provided once at the boundary; typed internal failures, scopes, and cleanup
 evidence do not enter the public React declarations or artifact protocol.
 
 The typed CLI parser and presenter translate command outcomes into the shared
-TOON/JSON result envelope and exit-code contract documented in
+JSON result envelope and exit-code contract documented in
 [README.md](README.md#cli-automation-contract). Complete authored diagnostics
 remain structured internally; only the presenter bounds them or applies
 `--full`. The executable root performs the sole stdout write after execution,
@@ -189,3 +189,4 @@ when possible, and retains recovery staging when rollback cannot finish.
 - [D7 — Built-in presentation viewer](docs/decisions/0007-built-in-presentation-viewer.md)
 - [D8 — GitHub Release distribution](docs/decisions/0008-github-release-distribution.md)
 - [D9 — Consumer authoring and automation contracts](docs/decisions/0009-consumer-authoring-contracts.md)
+- [D10 — JSON-only CLI output](docs/decisions/0010-json-only-cli-output.md)

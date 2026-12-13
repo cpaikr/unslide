@@ -178,7 +178,7 @@ remain valid, and failures never replace prior outputs.
 3. Preserve bounded document, font, image, and print-resource readiness for the
    projection. Do not add a user-controlled asynchronous readiness signal.
 4. Add stable mode and warning records to CLI results. Warnings must remain on
-   stdout within the TOON document, preserve the existing exit-code contract,
+   stdout within the JSON result document, preserve the existing exit-code contract,
    and avoid stderr unless logging is explicitly enabled.
 5. Prove that interactive scripts cannot mutate the captured or printed
    projection, initial page markers remain discoverable, print geometry and

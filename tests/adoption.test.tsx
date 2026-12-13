@@ -5,7 +5,6 @@ import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { createCanvas, loadImage } from "@napi-rs/canvas";
 import test from "node:test";
-import { decode } from "@toon-format/toon";
 import { getDocument } from "pdfjs-dist/legacy/build/pdf.mjs";
 import { assembleBundle, certifyConsumer, run } from "../scripts/release-bundle.mjs";
 
@@ -22,27 +21,24 @@ function shellQuote(value: string): string {
   return `'${value.replaceAll("'", `'"'"'`)}'`;
 }
 
-function decodeConsumerOutput(arguments_: string[], stdout: string) {
+function decodeConsumerOutput(stdout: string) {
   assert.equal(stdout.endsWith("\n"), true);
   assert.equal(stdout.endsWith("\n\n"), false);
-  const formatIndex = arguments_.indexOf("--format");
-  return (
-    formatIndex >= 0 && arguments_[formatIndex + 1] === "json" ? JSON.parse(stdout) : decode(stdout)
-  ) as Record<string, unknown>;
+  return JSON.parse(stdout) as Record<string, unknown>;
 }
 
 function runConsumerCli(consumerRoot: string, arguments_: string[]) {
   const result = run("pnpm", ["exec", "unslide", ...arguments_], { cwd: consumerRoot });
   assert.equal(result.status, 0, result.stdout);
   assert.equal(result.stderr, "");
-  return decodeConsumerOutput(arguments_, result.stdout);
+  return decodeConsumerOutput(result.stdout);
 }
 
 function runConsumerCliFailure(consumerRoot: string, arguments_: string[]) {
   const result = run("pnpm", ["exec", "unslide", ...arguments_], { cwd: consumerRoot });
   assert.equal(result.status, 1, `Expected unslide ${arguments_.join(" ")} to fail`);
   assert.equal(result.stderr, "");
-  return decodeConsumerOutput(arguments_, result.stdout);
+  return decodeConsumerOutput(result.stdout);
 }
 
 function sha256(bytes: Uint8Array): string {
@@ -213,7 +209,7 @@ test(
       // pnpm's bin shim may invoke the package through its virtual-store path;
       // either way the usage must name this consumer's installed executable.
       const helpUsage = String((outputs.help.result as Record<string, unknown>).usage);
-      const usagePath = /^'(.+?)' --format json /.exec(helpUsage)?.[1];
+      const usagePath = /^'(.+?)' \[--log-level /.exec(helpUsage)?.[1];
       assert.ok(usagePath, `Unexpected usage: ${helpUsage}`);
       assert.ok(helpUsage.startsWith(shellQuote(usagePath)));
       assert.ok(usagePath.startsWith(canonicalConsumerRoot));
@@ -260,8 +256,6 @@ test(
         "business-review",
         "--page-id",
         "highlights",
-        "--format",
-        "json",
       ]);
       const focusedSummary = (
         (focusedReview.result as Record<string, unknown>).reports as Array<Record<string, unknown>>
@@ -280,13 +274,7 @@ test(
         ["highlights"],
       );
 
-      const completeReview = runConsumerCli(consumerRoot, [
-        "review",
-        "business-review",
-        "--pdf",
-        "--format",
-        "json",
-      ]);
+      const completeReview = runConsumerCli(consumerRoot, ["review", "business-review", "--pdf"]);
       const completeSummary = (
         (completeReview.result as Record<string, unknown>).reports as Array<Record<string, unknown>>
       )[0];
@@ -423,7 +411,7 @@ console.log("authored consumer output must not escape");
 `,
       );
 
-      const build = runConsumerCli(consumerRoot, ["build", "report", "--format", "json"]);
+      const build = runConsumerCli(consumerRoot, ["build", "report"]);
       const buildResult = build.result as Record<string, unknown>;
       assert.equal(buildResult.kind, "build");
       const inspection = runConsumerCli(consumerRoot, ["inspect", "report"]);
@@ -527,17 +515,10 @@ console.log("authored consumer output must not escape");
       assert.deepEqual(secondContract, firstContract);
       assert.equal(sha256(await readFile(pdfPngPath)), sha256(firstPdfPng));
 
-      for (const format of ["toon", "json"] as const) {
-        const failure = runConsumerCliFailure(consumerRoot, [
-          "build",
-          "missing",
-          "--format",
-          format,
-        ]);
-        assert.equal(failure.resultSchemaVersion, 1);
-        assert.equal(failure.status, "error");
-        assert.equal((failure.error as Record<string, unknown>).code, "report-not-found");
-      }
+      const failure = runConsumerCliFailure(consumerRoot, ["build", "missing"]);
+      assert.equal(failure.resultSchemaVersion, 1);
+      assert.equal(failure.status, "error");
+      assert.equal((failure.error as Record<string, unknown>).code, "report-not-found");
 
       await writeFile(
         resolve(consumerRoot, "artifacts", "report.html"),

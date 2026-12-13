@@ -2,7 +2,8 @@
 
 Date: 2026-07-29 (Asia/Seoul)
 
-Status: accepted
+Status: accepted; its TOON encoding and format selection are superseded by
+[D10](0010-json-only-cli-output.md)
 
 ## Context
 

@@ -243,9 +243,7 @@ export function certifyConsumer(
 
   const outputs = {};
   const expectCli = (key, args, status, check) => {
-    const result = run("pnpm", ["exec", "unslide", "--format", "json", ...args], {
-      cwd: consumerRoot,
-    });
+    const result = run("pnpm", ["exec", "unslide", ...args], { cwd: consumerRoot });
     const label = `unslide ${args.join(" ")}`.trim();
     assert.equal(result.status, status, `${label} exited ${result.status}: ${result.stdout}`);
     assert.equal(result.stderr, "", `${label} wrote to stderr`);

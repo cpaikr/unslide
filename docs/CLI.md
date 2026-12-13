@@ -50,10 +50,8 @@ publication guarantees as configured reports.
 
 ## Output and exit status
 
-Every invocation writes exactly one result-schema-v1 document plus a newline.
-TOON is the default; add `--format json` anywhere in the invocation for compact
-JSON. Both encodings contain the same semantic envelope and direct absolute
-paths.
+Every invocation writes exactly one compact JSON result-schema-v1 document plus
+a newline, with direct absolute paths.
 
 | Exit | Meaning                     |
 | ---- | --------------------------- |
