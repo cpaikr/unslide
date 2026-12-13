@@ -1,12 +1,11 @@
 # CLI Result and Review Manifest Contract
 
-This document defines released result schema v1. It is encoding-independent:
-TOON and JSON decode to the same value.
+This document defines result schema v1.
 
 ## Result Envelope
 
-Every invocation emits exactly one object followed by one newline. JSON is
-compact UTF-8 JSON; TOON uses the package's canonical TOON encoder.
+Every invocation emits exactly one object as compact UTF-8 JSON followed by one
+newline.
 
 ```ts
 type CommandName =

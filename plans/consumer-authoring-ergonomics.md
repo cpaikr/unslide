@@ -52,6 +52,8 @@ visual design, print CSS, numbering, and content fit.
 
 ## Execution state
 
+- The TOON encoding and `--format` selector described below were later removed
+  by [D10](../docs/decisions/0010-json-only-cli-output.md).
 - Goal 1 is specified in [D9](../docs/decisions/0009-consumer-authoring-contracts.md),
   [the CLI contract](../docs/COMMANDS.md),
   [the result and manifest contract](../docs/RESULTS.md), and

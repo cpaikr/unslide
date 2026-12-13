@@ -119,7 +119,7 @@ receives no new versions. The package remains 0.x until independent consumers
 justify a 1.0 compatibility promise. Optional visual recipes may be distributed only as editable,
 report-owned source.
 
-The consumer-authoring workflow provides composed review, versioned TOON/JSON
+The consumer-authoring workflow provides composed review, versioned JSON
 results, conventional artifact paths, safe report addition, a conventional
 React source contract, and packaged realistic authoring guidance. The accepted
 interfaces are recorded in

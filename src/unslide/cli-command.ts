@@ -1,6 +1,5 @@
 import type { CliLogLevel } from "./logging.js";
 
-export type OutputFormat = "toon" | "json";
 type Starter = "minimal" | "business-report";
 
 export type CommandName =
@@ -101,7 +100,6 @@ export type ParsedCommand =
 
 export interface GlobalOptions {
   readonly argv: readonly string[];
-  readonly format: OutputFormat;
   readonly logLevel: CliLogLevel;
 }
 
@@ -110,7 +108,6 @@ export type GlobalOptionsResult =
   | {
       readonly ok: false;
       readonly command: CommandName;
-      readonly format: OutputFormat;
       readonly message: string;
     };
 
@@ -123,11 +120,9 @@ export type CommandParseResult =
       readonly message: string;
     };
 
-const FORMAT_FLAG = "--format";
 const LOG_LEVEL_FLAG = "--log-level";
 const LOG_LEVEL_ENV = "UNSLIDE_LOG_LEVEL";
 const STARTERS = ["minimal", "business-report"] as const satisfies readonly Starter[];
-const OUTPUT_FORMATS = new Set<OutputFormat>(["toon", "json"]);
 const LOG_LEVELS = new Set<CliLogLevel>(["off", "info", "debug"]);
 const COMMAND_NAMES = new Set<CommandName>([
   "init",
@@ -157,7 +152,7 @@ function commandFromArguments(argv: readonly string[]): CommandName {
   let candidate: string | undefined;
   for (let index = 0; index < argv.length; index += 1) {
     const argument = argv[index] as string;
-    if (argument === FORMAT_FLAG || argument === LOG_LEVEL_FLAG) {
+    if (argument === LOG_LEVEL_FLAG) {
       index += 1;
       continue;
     }
@@ -226,27 +221,11 @@ export function parseGlobalOptions(
   argv: readonly string[],
   environmentLogLevel: string | undefined,
 ): GlobalOptionsResult {
-  const format = extractSingletonOption(argv, FORMAT_FLAG, OUTPUT_FORMATS, "<toon|json>");
-  if (!format.ok) {
-    return {
-      ok: false,
-      command: commandFromArguments(argv),
-      format: "toon",
-      message: format.message,
-    };
-  }
-  const selectedFormat = (format.value.value as OutputFormat | undefined) ?? "toon";
-  const logging = extractSingletonOption(
-    format.value.argv,
-    LOG_LEVEL_FLAG,
-    LOG_LEVELS,
-    "<off|info|debug>",
-  );
+  const logging = extractSingletonOption(argv, LOG_LEVEL_FLAG, LOG_LEVELS, "<off|info|debug>");
   if (!logging.ok) {
     return {
       ok: false,
-      command: commandFromArguments(format.value.argv),
-      format: selectedFormat,
+      command: commandFromArguments(argv),
       message: logging.message,
     };
   }
@@ -257,7 +236,6 @@ export function parseGlobalOptions(
       return {
         ok: false,
         command: commandFromArguments(logging.value.argv),
-        format: selectedFormat,
         message: `Invalid ${LOG_LEVEL_ENV} value ${JSON.stringify(environmentLogLevel)}; expected off, info, or debug.`,
       };
     }
@@ -267,16 +245,8 @@ export function parseGlobalOptions(
     ok: true,
     value: {
       argv: logging.value.argv,
-      format: selectedFormat,
       logLevel: logLevel ?? "off",
     },
-  };
-}
-
-function formatFlag() {
-  return {
-    flag: "--format <toon|json>",
-    description: "Select the result encoding (default: toon)",
   };
 }
 
@@ -305,10 +275,9 @@ function fullFlag() {
 export function topHelp(invocation: string): HelpResult {
   return {
     kind: "help",
-    usage: `${invocation} [--format <toon|json>] [--log-level <off|info|debug>] <command>`,
+    usage: `${invocation} [--log-level <off|info|debug>] <command>`,
     description: "Build and inspect explicit-page HTML and PDF reports",
     flags: [
-      formatFlag(),
       logLevelFlag(),
       helpFlag(),
       { flag: "--version", description: "Show the installed package name and version" },
@@ -346,7 +315,7 @@ export function commandHelp(
   invocation: string,
   command: Exclude<CommandName, "home" | "help" | "version" | "unknown">,
 ): HelpResult {
-  const globals = [formatFlag(), logLevelFlag()];
+  const globals = [logLevelFlag()];
   if (command === "init" || command === "add") {
     const isInit = command === "init";
     return {
