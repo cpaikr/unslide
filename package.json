@@ -27,6 +27,8 @@
     "dist/**/*.js",
     "dist/unslide/assets.d.ts",
     "dist/unslide/react.d.ts",
+    "docs/CLI.md",
+    "docs/GUIDE.md",
     "docs/PROTOCOL.md",
     "docs/SUPPORT.md",
     "schema/unslide.schema.json",
@@ -40,6 +42,8 @@
       "default": "./dist/unslide/react.js"
     },
     "./schema/unslide.json": "./schema/unslide.schema.json",
+    "./cli.md": "./docs/CLI.md",
+    "./guide.md": "./docs/GUIDE.md",
     "./protocol.md": "./docs/PROTOCOL.md",
     "./support.md": "./docs/SUPPORT.md"
   },
@@ -67,22 +71,26 @@
     "@effect/platform-node-shared": "4.2.1",
     "@napi-rs/canvas": "1.2.1",
     "@toon-format/toon": "4.4.0",
-    "@types/react": "19.3.3",
     "ajv": "8.20.0",
     "effect": "4.2.1",
     "pdfjs-dist": "6.5.438",
     "playwright": "1.65.2",
-    "react": "19.3.1",
-    "react-dom": "19.3.1",
     "tsx": "4.23.15"
   },
   "devDependencies": {
     "@effect/language-service": "0.87.5",
     "@types/node": "24.19.5",
+    "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
     "oxfmt": "0.82.0",
     "oxlint": "1.97.0",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
     "typescript": "6.0.3"
+  },
+  "peerDependencies": {
+    "react": ">=19.1.0 <20",
+    "react-dom": ">=19.1.0 <20"
   },
   "engines": {
     "node": ">=24.15 <25"

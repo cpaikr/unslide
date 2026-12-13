@@ -34,15 +34,17 @@ pnpm dlx playwright@1.65.2 install chromium
 
 | Area                | Contract                                                                                                                                                                                                                  |
 | ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Authoring           | Complete report-owned React/TSX documents producing standalone HTML                                                                                                                                                       |
+| Authoring           | Complete report-owned React 19/TSX elements or synchronous zero-prop components producing standalone HTML                                                                                                                 |
 | Artifact            | Protocol v1 ordered unique page markers and static resource readiness                                                                                                                                                     |
 | HTML capture        | One screen-media Chromium PNG per marked page                                                                                                                                                                             |
 | PDF export          | Chromium print media, bounded readiness for print-active static resources, authored common geometry, backgrounds, and no browser header/footer                                                                            |
 | PDF validation      | Structural checks for a readable nonempty file, marker/page-count parity, authored/common geometry, and extractable text                                                                                                  |
 | PDF inspection      | One ordered 96-DPI PNG per actual PDF page, using no HTML or browser state                                                                                                                                                |
-| Content exercised   | Local WOFF2, raster and SVG images, inline SVG, links, Korean and English text, and authored exact print-color adjustment                                                                                                 |
+| Content exercised   | Source-relative assets; local WOFF2, TTF, OTF, raster and SVG images; inline SVG; links; Korean and English text; authored print color                                                                                    |
 | Semantics exercised | Document title and language, heading outline, marked structure tree, and link annotation                                                                                                                                  |
-| Publication         | Atomic HTML/PDF replacement and recoverable managed page-image replacement                                                                                                                                                |
+| Workflows           | Configured primitives, focused or complete review, all-report review, and standalone HTML capture/export                                                                                                                  |
+| Evidence            | Versioned TOON/JSON results, direct artifact paths and hashes, and transactional last-successful-review manifests                                                                                                         |
+| Publication         | Atomic HTML/PDF/manifest replacement and recoverable managed page-image replacement                                                                                                                                       |
 | Presentation viewer | Optional report-placed script exercised in the managed Chromium on `file://` HTML: activation, keyboard navigation, fit scaling, notes, browser-storage autosave, copy, and JSON download; inactive in capture and export |
 
 HTML remains canonical. One marked HTML page produces one PDF page, and all
@@ -87,3 +89,9 @@ guaranteed; inline local assets when delivery must not depend on the host.
 - formal accessibility certification.
 
 Each requires separate evidence and an explicit scope decision.
+
+The packed-consumer proof exercises the business starter's type check, build,
+focused and complete review, primitive lifecycle, manifest evidence, and public
+documentation from an installed tarball. The independent impairment-report
+consumer exercises the same review composition without moving its protected
+reference discovery, comparison, or acceptance policy into Unslide.

@@ -45,6 +45,8 @@ const requiredPackageFiles = [
   "package/dist/unslide/react.js",
   "package/dist/unslide/react.d.ts",
   "package/dist/unslide/viewer.js",
+  "package/docs/CLI.md",
+  "package/docs/GUIDE.md",
   "package/docs/PROTOCOL.md",
   "package/docs/SUPPORT.md",
   "package/schema/unslide.schema.json",
@@ -222,31 +224,44 @@ export function certifyConsumer(directory, consumerRoot, { specifier, sourceSha 
   });
   writeFileSync(join(consumerRoot, "pnpm-workspace.yaml"), consumerWorkspace);
   const pnpm = (args) => checked("pnpm", args, { cwd: consumerRoot });
-  pnpm(["add", "--save-dev", "--ignore-scripts", specifier ?? `file:${tarball}`]);
+  const pinned = (name) => `${name}@${source.devDependencies[name]}`;
+  // React is a peer dependency; the types and compiler are what README asks authors to install.
+  pnpm(["add", "--ignore-scripts", ...["react", "react-dom"].map(pinned)]);
+  pnpm([
+    "add",
+    "--save-dev",
+    "--ignore-scripts",
+    specifier ?? `file:${tarball}`,
+    ...["typescript", "@types/node", "@types/react"].map(pinned),
+  ]);
   pnpm(["install", "--frozen-lockfile", "--ignore-scripts"]);
 
   const outputs = {};
-  const expectCli = (key, args, status, pattern) => {
-    const result = run("pnpm", ["exec", "unslide", ...args], { cwd: consumerRoot });
+  const expectCli = (key, args, status, check) => {
+    const result = run("pnpm", ["exec", "unslide", "--format", "json", ...args], {
+      cwd: consumerRoot,
+    });
     const label = `unslide ${args.join(" ")}`.trim();
     assert.equal(result.status, status, `${label} exited ${result.status}: ${result.stdout}`);
     assert.equal(result.stderr, "", `${label} wrote to stderr`);
-    assert.match(result.stdout, pattern, `${label} produced unexpected output`);
-    outputs[key] = result.stdout;
+    const envelope = JSON.parse(result.stdout);
+    assert.equal(envelope.toolVersion, manifest.version, `${label} reported another version`);
+    check(envelope);
+    outputs[key] = envelope;
   };
-  const escapedVersion = manifest.version.replaceAll(".", "\\.");
-  expectCli(
-    "version",
-    ["--version"],
-    0,
-    new RegExp(`^name: ${packageName}\nversion: "?${escapedVersion}"?$`, "m"),
+  const expectStatus = (expected) => (envelope) => assert.equal(envelope.result.status, expected);
+  expectCli("version", ["--version"], 0, ({ result }) =>
+    assert.deepEqual(result, { kind: "version", name: packageName, version: manifest.version }),
   );
-  expectCli("help", ["--help"], 0, /^usage: "?.+ <command>"?$/m);
-  expectCli("home", [], 1, /project-not-found[\s\S]*init/);
-  expectCli("initPlan", ["init"], 0, /^\s+status: planned$/m);
-  expectCli("initCreate", ["init", "--yes"], 0, /^\s+status: created$/m);
-  expectCli("initRepeat", ["init", "--yes"], 0, /^\s+status: unchanged$/m);
-  expectCli("build", ["build", "report"], 0, /^\s+status: built$/m);
+  expectCli("help", ["--help"], 0, ({ result }) => assert.match(result.usage, / <command>$/));
+  expectCli("home", [], 1, ({ error, help }) => {
+    assert.equal(error.code, "project-not-found");
+    assert.match(help.join("\n"), /init/);
+  });
+  expectCli("initPlan", ["init"], 0, expectStatus("planned"));
+  expectCli("initCreate", ["init", "--yes"], 0, expectStatus("created"));
+  expectCli("initRepeat", ["init", "--yes"], 0, expectStatus("unchanged"));
+  expectCli("build", ["build", "report"], 0, ({ result }) => assert.equal(result.kind, "build"));
   assert.match(
     readFileSync(join(consumerRoot, "artifacts", "report.html"), "utf8"),
     /<script data-unslide-viewer="">/,

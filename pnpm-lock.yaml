@@ -194,9 +194,6 @@ importers:
       '@toon-format/toon':
         specifier: 4.4.0
         version: 4.4.0
-      '@types/react':
-        specifier: 19.3.3
-        version: 19.3.3
       ajv:
         specifier: 8.20.0
         version: 8.20.0
@@ -209,12 +206,6 @@ importers:
       playwright:
         specifier: 1.65.2
         version: 1.65.2
-      react:
-        specifier: 19.3.1
-        version: 19.3.1
-      react-dom:
-        specifier: 19.3.1
-        version: 19.3.1(react@19.3.1)
       tsx:
         specifier: 4.23.15
         version: 4.23.15
@@ -225,6 +216,9 @@ importers:
       '@types/node':
         specifier: 24.19.5
         version: 24.19.5
+      '@types/react':
+        specifier: 19.3.3
+        version: 19.3.3
       '@types/react-dom':
         specifier: 19.3.0
         version: 19.3.0(@types/react@19.3.3)
@@ -234,6 +228,12 @@ importers:
       oxlint:
         specifier: 1.97.0
         version: 1.97.0
+      react:
+        specifier: 19.3.1
+        version: 19.3.1
+      react-dom:
+        specifier: 19.3.1
+        version: 19.3.1(react@19.3.1)
       typescript:
         specifier: 6.0.3
         version: 6.0.3
