@@ -50,7 +50,7 @@
   "scripts": {
     "build:package": "node scripts/clean-package.mjs && tsc -p tsconfig.build.json",
     "prepack": "pnpm run build:package",
-    "unslide": "pnpm --silent run build:package && ./bin/unslide.mjs",
+    "unslide": "pnpm --silent run build:package && node bin/unslide.mjs",
     "format": "oxfmt --write .",
     "format:check": "oxfmt --check .",
     "lint": "oxlint --deny-warnings .",
