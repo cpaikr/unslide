@@ -7,7 +7,6 @@ import { buildReport } from "./unslide/build.js";
 import { captureHtmlPages } from "./unslide/capture.js";
 import {
   type CommandName,
-  type OutputFormat,
   parseCommand,
   parseGlobalOptions,
   parsedCommandName,
@@ -64,7 +63,6 @@ interface CommandOutcome {
 interface InvocationOutput {
   readonly exitCode: 0 | 1 | 2;
   readonly envelope: ResultEnvelope;
-  readonly format: OutputFormat;
 }
 
 function executablePath(): string {
@@ -107,47 +105,38 @@ function commandInvocation(): string {
 
 const CLI_INVOCATION = commandInvocation();
 
-function formattedInvocation(format: OutputFormat): string {
-  return format === "json" ? `${CLI_INVOCATION} --format json` : CLI_INVOCATION;
-}
-
-function recoveryCommand(format: OutputFormat, command: string, value?: string): string {
-  return `Run ${formattedInvocation(format)} ${command}${value ? ` ${value}` : ""}`;
+function recoveryCommand(command: string, value?: string): string {
+  return `Run ${CLI_INVOCATION} ${command}${value ? ` ${value}` : ""}`;
 }
 
 function shellArgument(value: string): string {
   return /^[A-Za-z0-9_@%+=:,./-]+$/.test(value) ? value : shellQuote(value);
 }
 
-function fullDiagnosticCommand(rawArguments: readonly string[], format: OutputFormat): string {
+function fullDiagnosticCommand(rawArguments: readonly string[]): string {
   const commandArguments: string[] = [];
   for (let index = 0; index < rawArguments.length; index += 1) {
     const argument = rawArguments[index] as string;
-    if (argument === "--format" || argument === "--log-level") {
+    if (argument === "--log-level") {
       index += 1;
       continue;
     }
     if (argument !== "--full") commandArguments.push(argument);
   }
-  return `Run ${formattedInvocation(format)} ${commandArguments.map(shellArgument).join(" ")} --full`;
+  return `Run ${CLI_INVOCATION} ${commandArguments.map(shellArgument).join(" ")} --full`;
 }
 
-function withoutPageSelectorCommand(rawArguments: readonly string[], format: OutputFormat): string {
+function withoutPageSelectorCommand(rawArguments: readonly string[]): string {
   const commandArguments: string[] = [];
   for (let index = 0; index < rawArguments.length; index += 1) {
     const argument = rawArguments[index] as string;
-    if (
-      argument === "--format" ||
-      argument === "--log-level" ||
-      argument === "--page-id" ||
-      argument === "--page-number"
-    ) {
+    if (argument === "--log-level" || argument === "--page-id" || argument === "--page-number") {
       index += 1;
       continue;
     }
     commandArguments.push(argument);
   }
-  return `Run ${formattedInvocation(format)} ${commandArguments.map(shellArgument).join(" ")}`;
+  return `Run ${CLI_INVOCATION} ${commandArguments.map(shellArgument).join(" ")}`;
 }
 
 function truncateText(value: string): { readonly text: string; readonly totalChars?: number } {
@@ -199,7 +188,6 @@ function authorDetail(value: string): string {
 function commandFailureResult(
   failure: CommandFailure,
   rawArguments: readonly string[],
-  format: OutputFormat,
 ): { readonly error: ResultError; readonly help: readonly string[] } {
   const full = rawArguments.includes("--full");
   const artifact = failure.artifact === "pdf" || failure.command === "inspect-pdf" ? "PDF" : "HTML";
@@ -214,14 +202,14 @@ function commandFailureResult(
         message: failure.message,
         ...context,
       },
-      help: [withoutPageSelectorCommand(rawArguments, format)],
+      help: [withoutPageSelectorCommand(rawArguments)],
     };
   }
   if (failure.code === "artifact-not-found") {
     return {
       error: { code: failure.code, message: `${artifact} artifact was not found.`, ...context },
       help: failure.report
-        ? [recoveryCommand(format, artifact === "PDF" ? "export" : "build", failure.report)]
+        ? [recoveryCommand(artifact === "PDF" ? "export" : "build", failure.report)]
         : [],
     };
   }
@@ -240,9 +228,9 @@ function commandFailureResult(
       },
       help: [
         ...(failure.report
-          ? [recoveryCommand(format, artifact === "PDF" ? "export" : "build", failure.report)]
+          ? [recoveryCommand(artifact === "PDF" ? "export" : "build", failure.report)]
           : []),
-        ...(diagnostics?.truncated ? [fullDiagnosticCommand(rawArguments, format)] : []),
+        ...(diagnostics?.truncated ? [fullDiagnosticCommand(rawArguments)] : []),
       ],
     };
   }
@@ -281,7 +269,6 @@ function cliFailureResult(
   failure: CliFailure,
   command: CommandName,
   rawArguments: readonly string[],
-  format: OutputFormat,
 ): CommandOutcome {
   if (failure._tag === "ProjectNotFound") {
     return {
@@ -291,7 +278,7 @@ function cliFailureResult(
         code: "project-not-found",
         message: `No unslide.json project configuration was found from ${failure.startDirectory}.`,
       },
-      help: [recoveryCommand(format, "init")],
+      help: [recoveryCommand("init")],
     };
   }
   if (failure._tag === "ProjectConfigFailure") {
@@ -325,7 +312,7 @@ function cliFailureResult(
         message: `Report ${JSON.stringify(failure.report)} is not configured.`,
         availableReports: [...failure.availableReports],
       },
-      help: [recoveryCommand(format, command === "unknown" ? "build" : command, "<name>")],
+      help: [recoveryCommand(command === "unknown" ? "build" : command, "<name>")],
     };
   }
   if (failure._tag === "InitOperationFailure") {
@@ -353,14 +340,13 @@ function cliFailureResult(
       },
       help: [
         recoveryCommand(
-          format,
           "init",
           `--name ${shellArgument(failure.reportName)}${failure.starter === "minimal" ? "" : ` --starter ${failure.starter}`} --yes`,
         ),
       ],
     };
   }
-  const presented = commandFailureResult(failure, rawArguments, format);
+  const presented = commandFailureResult(failure, rawArguments);
   return { command, exitCode: failure.code === "usage" ? 2 : 1, ...presented };
 }
 
@@ -402,7 +388,6 @@ function projectChange(result: InitResult): ProjectChangeResult {
 const executeCommand = Effect.fn("cli.executeCommand")(function* (
   parsed: ParsedCommand,
   evidence: ExecutionEvidence,
-  format: OutputFormat,
   rawArguments: readonly string[],
 ) {
   const command = parsedCommandName(parsed);
@@ -435,14 +420,11 @@ const executeCommand = Effect.fn("cli.executeCommand")(function* (
       exitCode: 0,
       result: { kind: "home", projectRoot: config.projectRoot, reports },
       help: [
-        ...(missingHtml ? [recoveryCommand(format, "build", "<name>")] : []),
+        ...(missingHtml ? [recoveryCommand("build", "<name>")] : []),
         ...(presentHtml
-          ? [
-              recoveryCommand(format, "inspect", "<name>"),
-              recoveryCommand(format, "capture", "<name>"),
-            ]
+          ? [recoveryCommand("inspect", "<name>"), recoveryCommand("capture", "<name>")]
           : []),
-        ...(!presentHtml ? [recoveryCommand(format, "--help")] : []),
+        ...(!presentHtml ? [recoveryCommand("--help")] : []),
       ],
     } satisfies CommandOutcome;
   }
@@ -472,7 +454,7 @@ const executeCommand = Effect.fn("cli.executeCommand")(function* (
       parsed.kind === "init" && parsed.nameWasExplicit
         ? ` --name ${shellArgument(parsed.name)}`
         : "";
-    const retryCommand = `${formattedInvocation(format)} ${
+    const retryCommand = `${CLI_INVOCATION} ${
       parsed.kind === "init" ? `init${name}` : `add ${shellArgument(parsed.name)}`
     }${parsed.starter === "minimal" ? "" : ` --starter ${parsed.starter}`} --yes`;
     if (init.status === "conflict") {
@@ -681,7 +663,7 @@ const executeCommand = Effect.fn("cli.executeCommand")(function* (
         });
         continue;
       }
-      const failure = cliFailureResult(attempt.failure, "review", rawArguments, format);
+      const failure = cliFailureResult(attempt.failure, "review", rawArguments);
       for (const help of failure.help) reviewHelp.add(help);
       hasCommandFailure ||= failure.exitCode === 1;
       reviewExitCode = failure.exitCode === 2 ? 2 : (Math.max(reviewExitCode, 1) as 1 | 2);
@@ -754,10 +736,7 @@ const executeCommand = Effect.fn("cli.executeCommand")(function* (
       command,
       exitCode: 0,
       result: { kind: "build", report: report.name, html: yield* fileEvidence(built.htmlPath) },
-      help: [
-        recoveryCommand(format, "inspect", report.name),
-        recoveryCommand(format, "capture", report.name),
-      ],
+      help: [recoveryCommand("inspect", report.name), recoveryCommand("capture", report.name)],
     } satisfies CommandOutcome;
   }
   if (parsed.kind === "inspect") {
@@ -868,7 +847,7 @@ const executeCommand = Effect.fn("cli.executeCommand")(function* (
           heightPoints: page.heightPoints,
         })),
       },
-      help: [recoveryCommand(format, "inspect-pdf", report.name)],
+      help: [recoveryCommand("inspect-pdf", report.name)],
     } satisfies CommandOutcome;
   }
 
@@ -996,17 +975,16 @@ async function main(rawArguments: readonly string[]): Promise<InvocationOutput> 
   if (!global.ok) {
     return {
       exitCode: 2,
-      format: global.format,
       envelope: errorEnvelope(
         global.command,
         { code: "usage", message: global.message },
         evidence,
-        [`Run ${topHelp(formattedInvocation(global.format)).examples[0] as string}`],
+        [`Run ${topHelp(CLI_INVOCATION).examples[0] as string}`],
       ),
     };
   }
 
-  const parsed = parseCommand(global.value.argv, formattedInvocation(global.value.format));
+  const parsed = parseCommand(global.value.argv, CLI_INVOCATION);
   if (!parsed.ok) {
     const outcome: CommandOutcome = {
       command: parsed.command,
@@ -1021,7 +999,6 @@ async function main(rawArguments: readonly string[]): Promise<InvocationOutput> 
     const resolved = await Effect.runPromise(program);
     return {
       exitCode: 2,
-      format: global.value.format,
       envelope: errorEnvelope(
         resolved.command,
         resolved.error as ResultError,
@@ -1033,10 +1010,7 @@ async function main(rawArguments: readonly string[]): Promise<InvocationOutput> 
 
   const command = parsedCommandName(parsed.value);
   const program = provideCliLogging(
-    instrumentInvocation(
-      executeCommand(parsed.value, evidence, global.value.format, rawArguments),
-      command,
-    ),
+    instrumentInvocation(executeCommand(parsed.value, evidence, rawArguments), command),
     global.value.logLevel,
   ).pipe(Effect.provide(applicationLayer));
   const exit = await Effect.runPromiseExit(program);
@@ -1046,7 +1020,7 @@ async function main(rawArguments: readonly string[]): Promise<InvocationOutput> 
   } else {
     const failure = combineCliFailures(exit.cause);
     outcome = failure
-      ? cliFailureResult(failure, command, rawArguments, global.value.format)
+      ? cliFailureResult(failure, command, rawArguments)
       : {
           command,
           exitCode: 1,
@@ -1056,7 +1030,6 @@ async function main(rawArguments: readonly string[]): Promise<InvocationOutput> 
   }
   return {
     exitCode: outcome.exitCode,
-    format: global.value.format,
     envelope:
       outcome.exitCode === 0
         ? successEnvelope(outcome.command, outcome.result as CommandResult, evidence, outcome.help)
@@ -1072,7 +1045,7 @@ async function main(rawArguments: readonly string[]): Promise<InvocationOutput> 
 
 const output = await main(process.argv.slice(2));
 await new Promise<void>((resolveWrite, rejectWrite) => {
-  process.stdout.write(encodeEnvelope(output.format, output.envelope), (error) => {
+  process.stdout.write(encodeEnvelope(output.envelope), (error) => {
     if (error) rejectWrite(error);
     else resolveWrite();
   });

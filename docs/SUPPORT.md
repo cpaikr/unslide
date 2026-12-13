@@ -43,7 +43,7 @@ pnpm dlx playwright@1.65.2 install chromium
 | Content exercised   | Source-relative assets; local WOFF2, TTF, OTF, raster and SVG images; inline SVG; links; Korean and English text; authored print color                                                                                    |
 | Semantics exercised | Document title and language, heading outline, marked structure tree, and link annotation                                                                                                                                  |
 | Workflows           | Configured primitives, focused or complete review, all-report review, and standalone HTML capture/export                                                                                                                  |
-| Evidence            | Versioned TOON/JSON results, direct artifact paths and hashes, and transactional last-successful-review manifests                                                                                                         |
+| Evidence            | Versioned JSON results, direct artifact paths and hashes, and transactional last-successful-review manifests                                                                                                              |
 | Publication         | Atomic HTML/PDF/manifest replacement and recoverable managed page-image replacement                                                                                                                                       |
 | Presentation viewer | Optional report-placed script exercised in the managed Chromium on `file://` HTML: activation, keyboard navigation, fit scaling, notes, browser-storage autosave, copy, and JSON download; inactive in capture and export |
 

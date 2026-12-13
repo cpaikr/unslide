@@ -191,9 +191,6 @@ importers:
       '@napi-rs/canvas':
         specifier: 1.2.1
         version: 1.2.1
-      '@toon-format/toon':
-        specifier: 4.4.0
-        version: 4.4.0
       ajv:
         specifier: 8.20.0
         version: 8.20.0
@@ -725,9 +722,6 @@ packages:
     cpu: [x64]
     os: [win32]
 
-  '@toon-format/toon@4.4.0':
-    resolution: {integrity: sha512-A6UcsVoWbNdhdLNhJbe6JpRlocmf/DZGG57fur3bd8oQtsjBaKWo2hHbOU2zTuy+byUmLIOyP1xJeitopCZzpQ==}
-
   '@types/node@24.19.5':
     resolution: {integrity: sha512-ec/rFZqAUZi/EC7ULlCz+5PA1LhVyJRuKosNWxIwxqmTBl2s3HrNfHePxJboPKzzjPl4POoSp1b0bSyrjz2sRQ==}
 
@@ -1109,8 +1103,6 @@ snapshots:
 
   '@oxlint/binding-win32-x64-msvc@1.97.0':
     optional: true
-
-  '@toon-format/toon@4.4.0': {}
 
   '@types/node@24.19.5':
     dependencies:

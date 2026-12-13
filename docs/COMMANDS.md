@@ -5,19 +5,17 @@ view, see the packaged [CLI workflow reference](CLI.md).
 
 ## Invocation and Global Options
 
-`--format` and `--log-level` are global options. Each may appear once, before or
-after the command and its arguments, and each requires a separate value.
-Joined forms such as `--format=json` are invalid.
+`--log-level` is a global option. It may appear once, before or after the
+command and its arguments, and requires a separate value; the joined form
+`--log-level=info` is invalid.
 
 ```text
-unslide [--format <toon|json>] [--log-level <off|info|debug>]
+unslide [--log-level <off|info|debug>]
 unslide [global options] <command> [command options]
 ```
 
-TOON remains the default. A valid `--format` controls every result, including
-home, help, usage errors, and operational failures. An absent, malformed,
-duplicate, or unsupported `--format` is reported as TOON because no valid
-alternate encoding was selected. Both encodings end with one newline.
+Every result, including home, help, usage errors, and operational failures, is
+one compact JSON document followed by one newline.
 
 `unslide --version` reports the installed package name and version and accepts no
 other argument.

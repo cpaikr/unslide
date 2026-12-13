@@ -17,7 +17,6 @@ import { delimiter, dirname, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { promisify } from "node:util";
 import test from "node:test";
-import { decode, encode } from "@toon-format/toon";
 import { Cause } from "effect";
 import { combineCliFailures, CommandFailure } from "../src/unslide/failures.js";
 
@@ -40,17 +39,6 @@ interface CliResult {
   value: Record<string, unknown>;
 }
 
-function decodeResult(arguments_: readonly string[], stdout: string): Record<string, unknown> {
-  const formatIndexes = arguments_.flatMap((argument, index) =>
-    argument === "--format" ? [index] : [],
-  );
-  const format =
-    formatIndexes.length === 1 ? arguments_[(formatIndexes[0] as number) + 1] : undefined;
-  return format === "json"
-    ? (JSON.parse(stdout) as Record<string, unknown>)
-    : (decode(stdout) as Record<string, unknown>);
-}
-
 async function runCli(
   arguments_: string[],
   cwd = repositoryRoot,
@@ -62,14 +50,14 @@ async function runCli(
       ["--import", tsxImport, cliPath, ...arguments_],
       { cwd, env: { ...process.env, UNSLIDE_LOG_LEVEL: "off", ...environment } },
     );
-    return { exitCode: 0, stderr, stdout, value: decodeResult(arguments_, stdout) };
+    return { exitCode: 0, stderr, stdout, value: JSON.parse(stdout) as Record<string, unknown> };
   } catch (error) {
     const failure = error as Error & { code: number; stderr: string; stdout: string };
     return {
       exitCode: failure.code,
       stderr: failure.stderr,
       stdout: failure.stdout,
-      value: decodeResult(arguments_, failure.stdout),
+      value: JSON.parse(failure.stdout) as Record<string, unknown>,
     };
   }
 }
@@ -110,14 +98,14 @@ async function runPackageCli(arguments_: string[]): Promise<CliResult> {
       ["--silent", "run", "unslide", ...arguments_],
       { cwd: repositoryRoot, env: { ...process.env, UNSLIDE_LOG_LEVEL: "off" } },
     );
-    return { exitCode: 0, stderr, stdout, value: decode(stdout) as Record<string, unknown> };
+    return { exitCode: 0, stderr, stdout, value: JSON.parse(stdout) as Record<string, unknown> };
   } catch (error) {
     const failure = error as Error & { code: number; stderr: string; stdout: string };
     return {
       exitCode: failure.code,
       stderr: failure.stderr,
       stdout: failure.stdout,
-      value: decode(failure.stdout) as Record<string, unknown>,
+      value: JSON.parse(failure.stdout) as Record<string, unknown>,
     };
   }
 }
@@ -226,11 +214,6 @@ test("CLI help and usage errors are structured, noninteractive, and stable", asy
     const commandResult = result.value.result as Record<string, unknown>;
     assert.ok(
       (commandResult.flags as unknown[]).some((flag) =>
-        String((flag as Record<string, unknown>).flag).startsWith("--format"),
-      ),
-    );
-    assert.ok(
-      (commandResult.flags as unknown[]).some((flag) =>
         String((flag as Record<string, unknown>).flag).startsWith("--log-level"),
       ),
     );
@@ -259,10 +242,8 @@ test("CLI help and usage errors are structured, noninteractive, and stable", asy
     await runCli(["build", "report", "--full"]),
     await runCli(["inspect-pdf", "report", "--full"]),
     await runCli(["init", "--full"]),
-    await runCli(["--format=toon", "--help"]),
-    await runCli(["--format", "toon", "--format", "json", "--help"]),
-    await runCli(["--format", "json", "--format", "toon", "--help"]),
-    await runCli(["--format", "--help"]),
+    await runCli(["--format", "json", "--help"]),
+    await runCli(["build", "fixture", "--format", "json"]),
     await runCli(["--wat"]),
   ]) {
     assert.equal(result.exitCode, 2);
@@ -420,7 +401,7 @@ test("global Effect logging is opt-in, structured, and configurable by flag or e
     stableCliEnvironment,
   );
   assert.equal(info.exitCode, 0);
-  assert.equal(info.stdout, `${encode(info.value)}\n`);
+  assert.equal(info.stdout, `${JSON.stringify(info.value)}\n`);
   assert.match(String((info.value.result as Record<string, unknown>).usage), /^unslide /);
   const infoLogs = parseLogs(info.stderr);
   assert.deepEqual(
@@ -539,24 +520,18 @@ test("CLI root emits one versioned document and maps every tagged failure", asyn
   const canonicalExternalRoot = await realpath(externalRoot);
   const projectRoot = await createProject("unslide failure mapping ");
   try {
-    for (const format of ["toon", "json"] as const) {
-      const help = await runCli(
-        ["--format", format, "--help"],
-        repositoryRoot,
-        stableCliEnvironment,
-      );
-      assert.equal(help.exitCode, 0);
-      assert.equal(help.stderr, "");
-      assert.equal(help.stdout.endsWith("\n"), true);
-      assert.equal(help.stdout.endsWith("\n\n"), false);
-      assert.equal(help.value.resultSchemaVersion, 1);
-      assert.equal(help.value.toolVersion, repositoryManifest.version);
-      assert.equal(help.value.command, "help");
-      assert.equal(help.value.status, "ok");
-      assert.deepEqual(help.value.warnings, []);
-      assert.deepEqual(help.value.timings, []);
-      assert.deepEqual(help.value.help, []);
-    }
+    const help = await runCli(["--help"], repositoryRoot, stableCliEnvironment);
+    assert.equal(help.exitCode, 0);
+    assert.equal(help.stderr, "");
+    assert.equal(help.stdout.endsWith("\n"), true);
+    assert.equal(help.stdout.endsWith("\n\n"), false);
+    assert.equal(help.value.resultSchemaVersion, 1);
+    assert.equal(help.value.toolVersion, repositoryManifest.version);
+    assert.equal(help.value.command, "help");
+    assert.equal(help.value.status, "ok");
+    assert.deepEqual(help.value.warnings, []);
+    assert.deepEqual(help.value.timings, []);
+    assert.deepEqual(help.value.help, []);
 
     const usage = await runCli(["build"], repositoryRoot, stableCliEnvironment);
     assert.equal(usage.exitCode, 2);
@@ -670,28 +645,7 @@ test("CLI root emits one versioned document and maps every tagged failure", asyn
   }
 });
 
-test("format selection, source details, and authored console output stay automation-safe", async () => {
-  for (const arguments_ of [
-    ["--format=json", "--help"],
-    ["--format", "json", "--format", "toon", "--help"],
-    ["--format", "json", "--format", "json", "--help"],
-  ]) {
-    const fallback = await runCli(arguments_);
-    assert.equal(fallback.exitCode, 2);
-    assert.doesNotThrow(() => decode(fallback.stdout, { strict: true }));
-    assert.throws(() => JSON.parse(fallback.stdout));
-  }
-  const malformedFormat = await runCli(["--format", "yaml", "--help"]);
-  assert.equal(malformedFormat.exitCode, 2);
-  assert.equal(malformedFormat.value.status, "error");
-  assert.equal((malformedFormat.value.error as Record<string, unknown>).code, "usage");
-
-  const jsonUsage = await runCli(["build", "--format", "json"]);
-  assert.equal(jsonUsage.exitCode, 2);
-  assert.equal(jsonUsage.value.status, "error");
-  assert.doesNotThrow(() => JSON.parse(jsonUsage.stdout));
-  assert.deepEqual(jsonUsage.value.help, [`Run ${shellQuote(cliPath)} --format json build report`]);
-
+test("source details and authored console output stay automation-safe", async () => {
   const projectRoot = await createProject("unslide source channels ");
   const sourcePath = resolve(projectRoot, "source files", "report.tsx");
   const htmlPath = resolve(projectRoot, "generated output", "report file.html");
@@ -708,13 +662,11 @@ const unkeyed = [<span>first</span>, <span>second</span>];
 export default <html><head><meta name="unslide-protocol" content="1" /></head><body><main data-unslide-page="safe">Safe channels{unkeyed}</main></body></html>;
 `,
     );
-    for (const format of ["toon", "json"] as const) {
-      const built = await runCli(["build", "fixture", "--format", format], projectRoot);
-      assert.equal(built.exitCode, 0, built.stdout);
-      assert.equal(built.stderr, "");
-      assert.equal(built.value.status, "ok");
-      assert.doesNotMatch(built.stdout, /authored (?:stdout|stderr) attempt/);
-    }
+    const built = await runCli(["build", "fixture"], projectRoot);
+    assert.equal(built.exitCode, 0, built.stdout);
+    assert.equal(built.stderr, "");
+    assert.equal(built.value.status, "ok");
+    assert.doesNotMatch(built.stdout, /authored (?:stdout|stderr) attempt/);
     const debug = await runCli(
       ["build", "fixture", "--log-level", "debug"],
       projectRoot,
@@ -768,7 +720,7 @@ export default <html><head><style>{css}</style></head><body><main data-unslide-p
     assert.equal(await readFile(htmlPath, "utf8"), priorHtml);
 
     await writeFile(sourcePath, "export default <html><body><main>unterminated");
-    const compileFailure = await runCli(["build", "fixture", "--format", "json"], projectRoot);
+    const compileFailure = await runCli(["build", "fixture"], projectRoot);
     assert.equal(compileFailure.exitCode, 1);
     assert.match(
       String((compileFailure.value.error as Record<string, unknown>).detail),
@@ -788,7 +740,7 @@ export default <html><head><style>{css}</style></head><body><main data-unslide-p
       sourcePath,
       `throw new Error(${JSON.stringify("D".repeat(1_205))});\nexport default null;\n`,
     );
-    const boundedAuthorDetail = await runCli(["build", "fixture", "--format", "json"], projectRoot);
+    const boundedAuthorDetail = await runCli(["build", "fixture"], projectRoot);
     assert.equal(boundedAuthorDetail.exitCode, 1);
     assert.equal(
       [...String((boundedAuthorDetail.value.error as Record<string, unknown>).detail)].length,
@@ -1618,7 +1570,7 @@ test("CLI inspection accepts a standalone artifact without project configuration
     const aliasPath = resolve(directory, "artifact alias");
     await symlink(".", aliasPath);
     const overlapping = await runCli(
-      ["capture", "--artifact", artifactPath, "--output", aliasPath, "--format", "json"],
+      ["capture", "--artifact", artifactPath, "--output", aliasPath],
       directory,
     );
     assert.equal(overlapping.exitCode, 2);
@@ -1628,17 +1580,7 @@ test("CLI inspection accepts a standalone artifact without project configuration
 
     const captures = resolve(directory, "standalone captures");
     const capture = await runCli(
-      [
-        "capture",
-        "--artifact",
-        artifactPath,
-        "--output",
-        captures,
-        "--page-id",
-        "only",
-        "--format",
-        "json",
-      ],
+      ["capture", "--artifact", artifactPath, "--output", captures, "--page-id", "only"],
       directory,
     );
     assert.equal(capture.exitCode, 0, capture.stdout);
@@ -1646,7 +1588,7 @@ test("CLI inspection accepts a standalone artifact without project configuration
 
     const pdfPath = resolve(directory, "standalone report.pdf");
     const exported = await runCli(
-      ["export", "--artifact", artifactPath, "--output", pdfPath, "--format", "json"],
+      ["export", "--artifact", artifactPath, "--output", pdfPath],
       directory,
     );
     assert.equal(exported.exitCode, 0, exported.stdout);
@@ -1665,7 +1607,7 @@ test("Goal 4 report, focused primitives, and review publish trustworthy scoped e
   const manifestPath = resolve(projectRoot, "generated output", "report file.review.json");
 
   try {
-    const state = await runCli(["report", "fixture", "--format", "json"], projectRoot);
+    const state = await runCli(["report", "fixture"], projectRoot);
     assert.equal(state.exitCode, 0, state.stdout);
     const report = (state.value.result as Record<string, unknown>).report as Record<
       string,
@@ -1677,10 +1619,7 @@ test("Goal 4 report, focused primitives, and review publish trustworthy scoped e
     assert.equal((await runCli(["build", "fixture"], projectRoot)).exitCode, 0);
     assert.equal((await runCli(["capture", "fixture"], projectRoot)).exitCode, 0);
     await writeFile(resolve(captures, "keep.txt"), "unmanaged");
-    const focusedCapture = await runCli(
-      ["capture", "fixture", "--page-number", "2", "--format", "json"],
-      projectRoot,
-    );
+    const focusedCapture = await runCli(["capture", "fixture", "--page-number", "2"], projectRoot);
     assert.equal(focusedCapture.exitCode, 0, focusedCapture.stdout);
     assert.deepEqual((await readdir(captures)).sort(), ["keep.txt", "page-02.png"]);
     assert.deepEqual(
@@ -1694,19 +1633,13 @@ test("Goal 4 report, focused primitives, and review publish trustworthy scoped e
 
     assert.equal((await runCli(["export", "fixture"], projectRoot)).exitCode, 0);
     assert.equal((await runCli(["inspect-pdf", "fixture"], projectRoot)).exitCode, 0);
-    const focusedPdf = await runCli(
-      ["inspect-pdf", "fixture", "--page-number", "2", "--format", "json"],
-      projectRoot,
-    );
+    const focusedPdf = await runCli(["inspect-pdf", "fixture", "--page-number", "2"], projectRoot);
     assert.equal(focusedPdf.exitCode, 0, focusedPdf.stdout);
     assert.deepEqual(await readdir(pdfCaptures), ["page-02.png"]);
     const priorPdf = await readFile(pdfPath);
     const priorPdfCapture = await readFile(resolve(pdfCaptures, "page-02.png"));
 
-    const htmlReview = await runCli(
-      ["review", "fixture", "--page-id", "fixture-2", "--format", "json"],
-      projectRoot,
-    );
+    const htmlReview = await runCli(["review", "fixture", "--page-id", "fixture-2"], projectRoot);
     assert.equal(htmlReview.exitCode, 0, htmlReview.stdout);
     assert.deepEqual(await readFile(pdfPath), priorPdf);
     assert.deepEqual(await readFile(resolve(pdfCaptures, "page-02.png")), priorPdfCapture);
@@ -1725,7 +1658,7 @@ test("Goal 4 report, focused primitives, and review publish trustworthy scoped e
     assert.ok(htmlPages[1]?.htmlCapture);
 
     const pdfReview = await runCli(
-      ["review", "fixture", "--page-id", "fixture-2", "--pdf", "--format", "json"],
+      ["review", "fixture", "--page-id", "fixture-2", "--pdf"],
       projectRoot,
     );
     assert.equal(pdfReview.exitCode, 0, pdfReview.stdout);
@@ -1737,10 +1670,7 @@ test("Goal 4 report, focused primitives, and review publish trustworthy scoped e
     assert.ok(pdfPages[1]?.pdfCapture);
     assert.deepEqual(await readdir(pdfCaptures), ["page-02.png"]);
 
-    const invalid = await runCli(
-      ["review", "fixture", "--page-id", "missing", "--format", "json"],
-      projectRoot,
-    );
+    const invalid = await runCli(["review", "fixture", "--page-id", "missing"], projectRoot);
     assert.equal(invalid.exitCode, 2, invalid.stdout);
     assert.deepEqual(await readFile(manifestPath), pdfManifestBytes);
     const partial = invalid.value.result as Record<string, unknown>;
@@ -1783,7 +1713,7 @@ test("review --all runs reports lexically and continues after a report failure",
   );
 
   try {
-    const reviewed = await runCli(["review", "--all", "--format", "json"], projectRoot);
+    const reviewed = await runCli(["review", "--all"], projectRoot);
     assert.equal(reviewed.exitCode, 1, reviewed.stdout);
     assert.equal(reviewed.value.status, "error");
     const summaries = (reviewed.value.result as Record<string, unknown>).reports as Array<

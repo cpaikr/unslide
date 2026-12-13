@@ -3,16 +3,16 @@ import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import test from "node:test";
-import { decode } from "@toon-format/toon";
 import { validateProjectConfigContents } from "../src/unslide/config.js";
 import {
   createExecutionEvidence,
   encodeEnvelope,
   successEnvelope,
+  toolVersion,
 } from "../src/unslide/results.js";
 import { runUnslide } from "./runtime.js";
 
-test("result encodings share one schema value and exactly one trailing newline", () => {
+test("results encode as one compact JSON line", () => {
   const envelope = successEnvelope(
     "build",
     {
@@ -22,14 +22,10 @@ test("result encodings share one schema value and exactly one trailing newline",
     },
     createExecutionEvidence(),
   );
-  const toon = encodeEnvelope("toon", envelope);
-  const json = encodeEnvelope("json", envelope);
-
-  assert.equal(toon.endsWith("\n"), true);
-  assert.equal(toon.endsWith("\n\n"), false);
-  assert.equal(json.endsWith("\n"), true);
-  assert.equal(json.endsWith("\n\n"), false);
-  assert.deepEqual(decode(toon), JSON.parse(json));
+  assert.equal(
+    encodeEnvelope(envelope),
+    `{"resultSchemaVersion":1,"toolVersion":${JSON.stringify(toolVersion)},"command":"build","status":"ok","result":{"kind":"build","report":"quarterly-review","html":{"path":"/reports/quarterly-review.html","bytes":42,"sha256":"${"a".repeat(64)}"}},"warnings":[],"timings":[],"help":[]}\n`,
+  );
 });
 
 test("loaded configuration skips a manifest candidate that aliases an existing output", async () => {
