@@ -115,8 +115,8 @@ their upstream artifact.
 `notes` prints the [embedded notes](PROTOCOL.md#embedded-notes-block) without
 opening a browser or validating the report. Pages follow the page order saved
 with the notes, and notes whose page is not in it come last without a `number`. A
-file without saved notes succeeds with no pages; an unreadable, cut-off, or
-newer-format block fails as `artifact-invalid`.
+file without saved notes succeeds with no pages; a block whose
+notes are cut off, unreadable, or in a newer format fails as `artifact-invalid`.
 
 Artifact forms resolve relative paths from the invocation's current directory
 and accept absolute paths. They require no project. Before browser or file

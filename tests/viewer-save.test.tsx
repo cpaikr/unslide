@@ -533,8 +533,17 @@ test("only real markup counts as the notes block or the end of the body", async 
     await save(page, /^Saved 1 note/);
     assert.deepEqual(await texts(path), ["real"]);
 
-    // A file cut off inside the block is damaged, not free of notes.
+    // Only the closing tag is missing: browsers still read the complete notes,
+    // so the CLI does too, and the next save closes the block.
     const saved = await readFile(path, "utf8");
+    await writeFile(path, saved.slice(0, findNotesBlock(saved).end - "</script>".length));
+    assert.equal((await runUnslide(readEmbeddedNotes(path))).pages[0]?.notes[0]?.text, "real");
+    const unclosed = await open(browser, path);
+    assert.deepEqual(await shownNotes(unclosed.page), ["real"]);
+    await save(unclosed.page, /^Saved 1 note/);
+    assert.ok((await readFile(path, "utf8")).endsWith("</script>"));
+
+    // A file cut off inside the notes is damaged, not free of notes.
     await writeFile(path, saved.slice(0, findNotesBlock(saved).end - 20));
     await assert.rejects(runUnslide(readEmbeddedNotes(path)));
   });
