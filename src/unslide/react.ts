@@ -28,7 +28,8 @@ export function PresentationViewer({ documentId }: PresentationViewerProps): Rea
     throw new Error("PresentationViewer requires a nonempty documentId string.");
   }
   return createElement("script", {
-    "data-unslide-viewer": "",
+    // Names the document, so in-file save can refuse another report's file.
+    "data-unslide-viewer": documentId,
     dangerouslySetInnerHTML: { __html: viewerScript({ documentId }) },
   });
 }

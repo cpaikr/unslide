@@ -37,6 +37,8 @@ unslide report <name>
 unslide build <name>
 unslide inspect <name> [--full]
 unslide inspect --artifact <html> [--full]
+unslide notes <name>
+unslide notes --artifact <html>
 unslide capture <name> [--page-id <id> | --page-number <number>] [--full]
 unslide capture --artifact <html> --output <directory>
   [--page-id <id> | --page-number <number>] [--full]
@@ -106,9 +108,15 @@ existing TypeScript configuration.
 ## Primitive and Artifact Workflows
 
 Configured primitive commands resolve paths from `unslide.json`. `build`
-publishes canonical HTML; `inspect`, `capture`, and `export` consume existing
-HTML; `inspect-pdf` consumes an existing PDF. Primitive commands never rebuild
+publishes canonical HTML; `inspect`, `notes`, `capture`, and `export` consume
+existing HTML; `inspect-pdf` consumes an existing PDF. Primitive commands never rebuild
 their upstream artifact.
+
+`notes` prints the [embedded notes](PROTOCOL.md#embedded-notes-block) without
+opening a browser or validating the report. Pages follow the page order saved
+with the notes, and notes whose page is not in it come last without a `number`. A
+file without saved notes succeeds with no pages; a block whose
+notes are cut off, unreadable, or in a newer format fails as `artifact-invalid`.
 
 Artifact forms resolve relative paths from the invocation's current directory
 and accept absolute paths. They require no project. Before browser or file

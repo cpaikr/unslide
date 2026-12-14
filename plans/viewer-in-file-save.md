@@ -14,7 +14,13 @@ read the notes from that file without a browser.
   delivers notes, browser-storage autosave, clipboard copy, and JSON download;
   the notes format is defined in
   [`docs/PROTOCOL.md`](../docs/PROTOCOL.md#notes-format-v1).
-- No implementation yet.
+- Started on 2026-12-14 by user decision, without the meeting evidence this plan
+  first asked for.
+- Scope items 1 to 6 are implemented: `src/unslide/notes.ts`, the viewer, and
+  `unslide notes`, with the protocol and reader docs.
+- The spike showed that Chromium gives a `file://` report a real file handle and
+  asks for write access. That prompt and the picker need a person, so automated
+  tests replace them with a stand-in that reads and writes real files.
 
 ## Decisions
 
@@ -28,6 +34,10 @@ read the notes from that file without a browser.
   from the open document.
 - File format: one `<script type="application/json">` block with a documented
   ID, holding the notes format v1 object defined in `docs/PROTOCOL.md`.
+- Differing copies: the newest update wins per note. Format v1 gains an optional
+  `deleted` field so a deleted note does not return from an older copy.
+- Unreadable or newer-format notes in the picked file block the save rather
+  than being replaced.
 - Rebuild: `unslide build` replaces the HTML and does not carry embedded notes
   forward. Notes in browser storage re-attach by document and page ID. The
   save confirmation and `README.md` say so.
@@ -60,13 +70,8 @@ read the notes from that file without a browser.
 
 ## Open questions
 
-- Whether this plan is still needed once JSON download is in use. Start it
-  only after the first viewer has been used in real meetings and a single
-  portable file is still wanted.
-- Resolution rule when embedded and browser-stored notes differ: newest
-  timestamp per note, or ask the reader.
+None.
 
 ## Next action
 
-Wait for the presentation viewer to be used in real meetings and for that use
-to confirm the need.
+Run the manual check above in desktop Chrome, then close this plan.

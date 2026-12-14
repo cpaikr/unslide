@@ -207,7 +207,16 @@ test("CLI help and usage errors are structured, noninteractive, and stable", asy
     /inspect-pdf/,
   );
 
-  for (const command of ["build", "inspect", "capture", "export", "inspect-pdf", "init", "add"]) {
+  for (const command of [
+    "build",
+    "inspect",
+    "notes",
+    "capture",
+    "export",
+    "inspect-pdf",
+    "init",
+    "add",
+  ]) {
     const result = await runCli([command, "--help"], repositoryRoot, stableCliEnvironment);
     assert.equal(result.exitCode, 0);
     assert.equal(result.stderr, "");
@@ -761,7 +770,7 @@ test("operational failures use stable codes, corrective commands, and diagnostic
   const brokenBrowsers = await mkdtemp(resolve(repositoryRoot, ".tmp", "unslide broken browsers "));
 
   try {
-    for (const command of ["inspect", "capture", "export"]) {
+    for (const command of ["inspect", "notes", "capture", "export"]) {
       const result = await runCli([command, "fixture"], projectRoot, stableCliEnvironment);
       assert.equal(result.exitCode, 1);
       assert.equal(result.stderr, "");
@@ -773,6 +782,17 @@ test("operational failures use stable codes, corrective commands, and diagnostic
       });
       assert.deepEqual(result.value.help, ["Run unslide build fixture"]);
     }
+
+    // A rebuild would destroy notes this release cannot read, so it is not suggested.
+    await mkdir(resolve(htmlPath, ".."), { recursive: true });
+    await writeFile(
+      htmlPath,
+      '<html><body><script type="application/json" id="unslide-notes">{"format":"unslide-notes","version":2}</script></body></html>',
+    );
+    const unreadableNotes = await runCli(["notes", "fixture"], projectRoot, stableCliEnvironment);
+    assert.equal((unreadableNotes.value.error as Record<string, unknown>).code, "artifact-invalid");
+    assert.deepEqual(unreadableNotes.value.help, []);
+    await rm(htmlPath);
 
     const missingPdf = await runCli(["inspect-pdf", "fixture"], projectRoot, stableCliEnvironment);
     assert.equal(missingPdf.exitCode, 1);
@@ -1547,6 +1567,60 @@ test("CLI builds report source from paths containing URL syntax", async () => {
     );
   } finally {
     await rm(projectRoot, { recursive: true, force: true });
+  }
+});
+
+test("CLI notes prints embedded notes for agents and reports unusable files", async () => {
+  const directory = await mkdtemp(resolve(repositoryRoot, ".tmp", "unslide notes "));
+  const artifactPath = resolve(directory, "report.html");
+  const writeBlock = (json: string) =>
+    writeFile(
+      artifactPath,
+      `<html><body><p data-unslide-page="a">A</p><script type="application/json" id="unslide-notes">${json}</script></body></html>`,
+    );
+  const note = {
+    id: "n1",
+    text: "Check this",
+    x: 0.5,
+    y: 0.5,
+    anchor: "A",
+    createdAt: "2026-12-11T09:30:00.000Z",
+    updatedAt: "2026-12-11T09:31:12.000Z",
+  };
+  const file = { format: "unslide-notes", version: 1, documentId: "doc", pageOrder: ["a"] };
+  const run = () => runCli(["notes", "--artifact", artifactPath], directory);
+  try {
+    const missing = await run();
+    assert.equal(missing.exitCode, 1);
+    assert.equal((missing.value.error as Record<string, unknown>).code, "artifact-not-found");
+
+    await writeFile(artifactPath, '<html><body><p data-unslide-page="a">A</p></body></html>');
+    const none = await run();
+    assert.equal(none.exitCode, 0);
+    const empty = none.value.result as Record<string, unknown>;
+    assert.equal(empty.kind, "notes");
+    assert.deepEqual(empty.pages, []);
+    assert.equal("documentId" in empty, false);
+
+    await writeBlock(JSON.stringify({ ...file, pages: { a: [note, { id: "bad" }] } }));
+    const saved = await run();
+    assert.equal(saved.exitCode, 0);
+    const result = saved.value.result as Record<string, unknown>;
+    assert.equal(result.documentId, "doc");
+    assert.deepEqual(result.pages, [{ id: "a", number: 1, notes: [note] }]);
+    assert.deepEqual(
+      (saved.value.warnings as Array<Record<string, unknown>>).map((warning) => warning.code),
+      ["notes-entries-ignored"],
+    );
+
+    for (const json of ["{", JSON.stringify({ ...file, version: 2, pages: {} })]) {
+      await writeBlock(json);
+      const invalid = await run();
+      assert.equal(invalid.exitCode, 1);
+      assert.equal((invalid.value.error as Record<string, unknown>).code, "artifact-invalid");
+    }
+  } finally {
+    await rm(directory, { recursive: true, force: true });
   }
 });
 

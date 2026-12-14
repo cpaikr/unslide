@@ -14,6 +14,7 @@ import {
   type ParsedCommand,
 } from "./unslide/cli-command.js";
 import { getReport, loadProjectConfig } from "./unslide/config.js";
+import { readEmbeddedNotes } from "./unslide/embedded-notes.js";
 import {
   combineCliFailures,
   commandFailure,
@@ -227,7 +228,8 @@ function commandFailureResult(
         ...(diagnostics ? { diagnostics } : {}),
       },
       help: [
-        ...(failure.report
+        // A rebuild would replace the file and lose the notes that could not be read.
+        ...(failure.report && failure.command !== "notes"
           ? [recoveryCommand(artifact === "PDF" ? "export" : "build", failure.report)]
           : []),
         ...(diagnostics?.truncated ? [fullDiagnosticCommand(rawArguments)] : []),
@@ -385,6 +387,41 @@ function projectChange(result: InitResult): ProjectChangeResult {
   };
 }
 
+const executeNotes = Effect.fn("cli.executeNotes")(function* (
+  htmlPath: string,
+  evidence: ExecutionEvidence,
+  report?: string,
+) {
+  const saved = yield* withStepTiming(
+    readEmbeddedNotes(htmlPath).pipe(
+      Effect.mapError((cause) =>
+        commandFailure(cause, { command: "notes", ...(report ? { report } : {}) }),
+      ),
+    ),
+    "notes.read",
+    evidence,
+  );
+  if (saved.dropped > 0) {
+    evidence.warnings.push({
+      code: "notes-entries-ignored",
+      message: `${saved.dropped} embedded note entries do not match notes format v1 and were left out.`,
+      path: saved.inputPath,
+    });
+  }
+  return {
+    command: "notes",
+    exitCode: 0,
+    result: {
+      kind: "notes",
+      ...(report ? { report } : {}),
+      html: yield* fileEvidence(saved.inputPath),
+      ...(saved.documentId === undefined ? {} : { documentId: saved.documentId }),
+      pages: saved.pages,
+    },
+    help: [],
+  } satisfies CommandOutcome;
+});
+
 const executeCommand = Effect.fn("cli.executeCommand")(function* (
   parsed: ParsedCommand,
   evidence: ExecutionEvidence,
@@ -511,6 +548,10 @@ const executeCommand = Effect.fn("cli.executeCommand")(function* (
       },
       help: [],
     } satisfies CommandOutcome;
+  }
+
+  if (parsed.kind === "notes" && parsed.target.kind === "artifact") {
+    return yield* executeNotes(parsed.target.path, evidence);
   }
 
   if (parsed.kind === "capture" && parsed.target.kind === "artifact") {
@@ -701,6 +742,12 @@ const executeCommand = Effect.fn("cli.executeCommand")(function* (
       } satisfies CommandOutcome;
     }
     return { command, exitCode: 0, result, help: [] } satisfies CommandOutcome;
+  }
+
+  if (parsed.kind === "notes") {
+    if (parsed.target.kind !== "report") return yield* Effect.die("Artifact notes already handled");
+    const report = yield* getReport(config, parsed.target.report);
+    return yield* executeNotes(report.htmlPath, evidence, report.name);
   }
 
   const reportName =
