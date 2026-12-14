@@ -124,9 +124,11 @@ export function viewerClient(config: ViewerConfig, format: NotesFormat): void {
   // The file the reader chose for in-file save, kept until the page closes.
   let savedFile: WritableFileHandle | null = null;
   let savingFile = false;
+  // A save was requested after the running one fixed what it writes.
+  let saveAgain = false;
   let rebuildHintShown = false;
   // Local note changes not yet written, by note ID; a string is a deletion time.
-  // Every save re-reads storage and applies these on top, so another tab's
+  // Every save re-reads storage and merges these into it, so another tab's
   // unrelated notes survive. Copy and download read `notes`, which already
   // includes them, so a refused change is never lost from this tab.
   const pendingChanges = new Map<string, { pageId: string; change: ViewerNote | string }>();
@@ -334,7 +336,9 @@ svg {
         }
       }
     }
-    return new Date(Math.max(Date.now(), latest + 1)).toISOString();
+    // The last time a Date can hold, beyond which toISOString throws.
+    const limit = 8.64e15;
+    return new Date(Math.min(limit, Math.max(Date.now(), latest + 1))).toISOString();
   }
 
   /** Combines two copies: each note's newest version wins, and so does a later deletion. */
@@ -491,26 +495,16 @@ svg {
     return file;
   }
 
-  /** Shows `base` in this tab with its unsaved note changes applied on top by note ID. */
+  /** Shows `base` in this tab combined with its unsaved note changes; the newest wins. */
   function adopt(base: Notebook): void {
-    const pages = new Map(base.pages);
-    const removals = new Map(base.deleted);
+    const pending = emptyNotebook();
     for (const [id, { pageId, change }] of pendingChanges) {
-      const list = [...(pages.get(pageId) ?? [])];
-      const index = list.findIndex((candidate) => candidate.id === id);
-      if (typeof change === "string") {
-        if (index >= 0) list.splice(index, 1);
-        removals.set(id, change);
-      } else {
-        if (index >= 0) list[index] = change;
-        else list.push(change);
-        removals.delete(id);
-      }
-      if (list.length > 0) pages.set(pageId, list);
-      else pages.delete(pageId);
+      if (typeof change === "string") pending.deleted.set(id, change);
+      else pending.pages.set(pageId, [...(pending.pages.get(pageId) ?? []), change]);
     }
-    notes = pages;
-    deleted = removals;
+    const merged = mergeNotebooks(base, pending);
+    notes = merged.pages;
+    deleted = merged.deleted;
   }
 
   function warnUnsaved(message: string): void {
@@ -559,8 +553,8 @@ svg {
   }
 
   /**
-   * Adopts the file's and storage's notes as they are now, keeping this tab's
-   * unsaved changes on top, and retries them when storage accepts writes again.
+   * Adopts the file's and storage's notes as they are now, combined with this
+   * tab's unsaved changes, and retries those when storage accepts writes again.
    */
   function reconcileNotes(): void {
     const stored = readStored();
@@ -859,8 +853,13 @@ svg {
       });
       textarea.addEventListener("blur", () => {
         if (note.text.trim() === "") {
-          removeNote(pageId, note);
+          // Clearing the text already recorded the deletion. Recording another
+          // here could delete a newer copy adopted since, so show that instead.
+          const others = (notes.get(pageId) ?? []).filter((candidate) => candidate !== note);
+          if (others.length > 0) notes.set(pageId, others);
+          else notes.delete(pageId);
           element.remove();
+          if (others.some((candidate) => candidate.id === note.id)) redrawPending = true;
         }
         if (redrawPending) {
           redrawPending = false;
@@ -1015,20 +1014,24 @@ svg {
    * file must be left unchanged.
    */
   async function writeNotesInto(handle: WritableFileHandle): Promise<string> {
-    const bytes = new Uint8Array(await (await handle.getFile()).arrayBuffer());
+    const opened = await handle.getFile();
+    const bytes = new Uint8Array(await opened.arrayBuffer());
     const parser = new DOMParser();
     const picked = parser.parseFromString(new TextDecoder().decode(bytes), "text/html");
     const viewer = picked.querySelector("script[data-unslide-viewer]");
-    if (viewer?.getAttribute("data-unslide-viewer") !== documentId) {
+    // HTML parsing turns every line break in an attribute into a line feed.
+    if (viewer?.getAttribute("data-unslide-viewer") !== documentId.replace(/\r\n?/g, "\n")) {
       throw new Error(
         `${handle.name} is not this report, so it was not changed. Choose the file you have open.`,
       );
     }
     const source = bytesToText(bytes);
     const block = format.findNotesBlock(source);
-    const fileNotes = block
-      ? format.parseNotes(new TextDecoder().decode(textToBytes(block.json)))
-      : null;
+    const hadBlock = block.json !== null;
+    const fileNotes =
+      block.json !== null
+        ? format.parseNotes(new TextDecoder().decode(textToBytes(block.json)))
+        : null;
     if (
       fileNotes &&
       (fileNotes.kind !== "notes" || fileNotes.documentId !== documentId || fileNotes.dropped > 0)
@@ -1042,26 +1045,33 @@ svg {
     if (fileNotes?.kind === "notes") embedded = mergeNotebooks(embeddedNotes(), fileNotes);
     reconcileNotes();
     const count = noteCount();
-    if (count === 0 && !block) return "No notes to save yet.";
+    if (count === 0 && !hadBlock) return "No notes to save yet.";
 
-    const bodyEnd = source.toLowerCase().lastIndexOf("</body");
     // The file may have been rebuilt with other pages since it was opened.
     const pageOrder = Array.from(picked.querySelectorAll(pageSelector), (page) =>
       String(page.getAttribute("data-unslide-page")),
     );
-    const start = block?.start ?? (bodyEnd < 0 ? source.length : bodyEnd);
-    const next = `${source.slice(0, start)}${notesBlock(pageOrder)}${source.slice(block?.end ?? start)}`;
-    // The search above reads text, not markup: confirm a parser sees one block.
+    const next = `${source.slice(0, block.start)}${notesBlock(pageOrder)}${source.slice(block.end)}`;
+    // The search above only approximates HTML parsing: confirm a parser sees one block.
     const blocks = parser.parseFromString(next, "text/html").querySelectorAll(`[id="${blockId}"]`);
-    if (blocks.length !== 1 || blocks[0]?.textContent !== format.findNotesBlock(next)?.json) {
+    if (blocks.length !== 1 || blocks[0]?.textContent !== format.findNotesBlock(next).json) {
       throw new Error(
         `Notes cannot be placed in ${handle.name}, so it was not changed. Copy or download them.`,
       );
     }
     const saved = { pages: notes, deleted };
+    saveAgain = false;
     const writable = await handle.createWritable();
     try {
       await writable.write(textToBytes(next));
+      // A rebuild may have replaced the file meanwhile. The API has no lock, so
+      // one that lands between this check and the close is still overwritten.
+      const current = await handle.getFile();
+      if (current.lastModified !== opened.lastModified || current.size !== opened.size) {
+        throw new Error(
+          `${handle.name} changed while saving, so the notes were not written. Press Ctrl+S to try again.`,
+        );
+      }
       await writable.close();
     } catch (error) {
       await writable.abort().catch(() => undefined);
@@ -1078,7 +1088,10 @@ svg {
   }
 
   async function saveIntoFile(): Promise<void> {
-    if (savingFile) return;
+    if (savingFile) {
+      saveAgain = true;
+      return;
+    }
     const pick = filePicker();
     if (!pick) {
       showToast("This browser cannot save into the file. Copy or download the notes.", 4000);
@@ -1120,6 +1133,10 @@ svg {
     } finally {
       savingFile = false;
     }
+    // After a failure the reader has been told to save again.
+    const repeat = saveAgain && savedFile !== null;
+    saveAgain = false;
+    if (repeat) await saveIntoFile();
   }
 
   // Chrome ---------------------------------------------------------------------

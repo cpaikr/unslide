@@ -113,10 +113,10 @@ existing HTML; `inspect-pdf` consumes an existing PDF. Primitive commands never 
 their upstream artifact.
 
 `notes` prints the [embedded notes](PROTOCOL.md#embedded-notes-block) without
-opening a browser or validating the report. Pages follow document order, and
-notes whose page is no longer in the report come last without a `number`. A
-file without saved notes succeeds with no pages; an unreadable or newer-format
-block fails as `artifact-invalid`.
+opening a browser or validating the report. Pages follow the page order saved
+with the notes, and notes whose page is not in it come last without a `number`. A
+file without saved notes succeeds with no pages; an unreadable, cut-off, or
+newer-format block fails as `artifact-invalid`.
 
 Artifact forms resolve relative paths from the invocation's current directory
 and accept absolute paths. They require no project. Before browser or file

@@ -59,8 +59,10 @@ been used in real meetings and a single portable file was still wanted; on
 Copies of the notes in the file and in browser storage combine by note ID: the
 newest update wins, and recorded deletion times keep an older copy from
 bringing a note back. Asking the reader to resolve differences was rejected
-because it would interrupt a meeting for a choice the timestamps already
-settle.
+because it would interrupt a meeting for a choice the timestamps usually
+settle. They come from each machine's clock, so when two people change the same
+note separately and one clock runs ahead, the earlier change can win without
+notice. That limit is accepted.
 
 Viewer UI and notes are screen-only. They never appear in print media, so PDF
 export and HTML capture are unchanged whether or not the viewer is present.

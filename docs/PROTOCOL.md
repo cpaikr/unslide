@@ -166,8 +166,9 @@ block](#embedded-notes-block) hold the same JSON object:
 A reader of this format should tolerate a stored note whose `createdAt` or
 `updatedAt` is missing or not an ISO 8601 UTC time: the viewer keeps such a
 note and substitutes its other timestamp, or 1970-01-01 when neither is valid,
-so everything it writes or exports carries valid timestamps and such a note
-never outranks a real edit or deletion.
+so everything it writes or exports carries valid timestamps. The substituted
+time then counts like any other when copies are combined. A note whose deletion
+time in `deleted` is at or after its `updatedAt` is deleted.
 
 Each page's notes are listed in reading order: top to bottom, then left to
 right. A page ID in `pages` but not in `pageOrder` is unmatched: the page was
@@ -177,8 +178,7 @@ and exports them after the document's pages.
 The viewer stores the object in `localStorage` under
 `unslide:notes:<documentId>`. Notes therefore re-attach after a rebuild that
 keeps the document ID and page IDs. Every save re-reads the stored object and
-applies only this tab's changes to it, by note `id` (add or replace, or
-delete), so notes another tab added or deleted for the same document ID
+merges only this tab's changes into it, by note `id` and newest time, so notes another tab added or deleted for the same document ID
 survive. A presenting tab also adopts another tab's saves when they arrive;
 while a note is being edited, only the redraw waits until editing ends. Two
 tabs saving in the same instant can still overwrite one another, since
@@ -214,10 +214,17 @@ another document ID, when the file already holds a notes block the viewer
 cannot read completely, or when the reader declines write access. Where the browser has
 no file picker, notes stay in browser storage, copy, and download.
 
+The viewer also stops when the file changed while it was saving, such as by a
+rebuild. The browser offers no lock against other programs, so a change in the
+instant before the save completes can still be overwritten; rebuild again if
+that happens.
+
 Opening presentation mode combines the embedded notes with browser storage, and
 saving also combines notes added to the file since it was opened. For each note
 ID the copy with the newest `updatedAt` wins, and a deletion wins over any copy
-not updated after it. `unslide build` writes a new file without the block;
+not updated after it. Times come from each machine's clock. When two people
+change the same note without seeing each other's copy and one clock runs ahead,
+the earlier change can win without notice. `unslide build` writes a new file without the block;
 notes saved or edited in this browser return from its storage.
 
 `unslide notes` prints the block's notes without a browser.

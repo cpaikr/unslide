@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -8,7 +8,7 @@ import { chromium, type Browser, type Page } from "playwright";
 import { PresentationViewer } from "../src/unslide/react.js";
 import { captureHtmlPages } from "../src/unslide/capture.js";
 import { readEmbeddedNotes } from "../src/unslide/embedded-notes.js";
-import { findNotesBlock, type ViewerNotesFile } from "../src/unslide/notes.js";
+import { findNotesBlock, parseNotes, type ViewerNotesFile } from "../src/unslide/notes.js";
 import { inspectPdfPages } from "../src/unslide/pdf-inspection.js";
 import { exportHtmlPdf } from "../src/unslide/pdf.js";
 import { writeReportHtml } from "../src/unslide/render.js";
@@ -56,6 +56,8 @@ interface PickerState {
   permission: "granted" | "denied";
   cancel: boolean;
   failWrite: boolean;
+  /** Runs once, after the viewer wrote its data and before it commits. */
+  beforeCommit?: () => Promise<void>;
 }
 
 /**
@@ -85,6 +87,12 @@ async function open(
   });
   await page.exposeFunction("testPermission", () => picker.permission);
   await page.exposeFunction("testRead", (file: string) => readFile(file, "base64"));
+  await page.exposeFunction("testModified", async (file: string) => (await stat(file)).mtimeMs);
+  await page.exposeFunction("testBeforeCommit", async () => {
+    const run = picker.beforeCommit;
+    delete picker.beforeCommit;
+    await run?.();
+  });
   await page.exposeFunction("testWrite", async (file: string, data: string) => {
     if (picker.failWrite) return false;
     await writeFile(file, data, "base64");
@@ -101,7 +109,11 @@ async function open(
     Object.assign(window, {
       showOpenFilePicker: async () => {
         const file = (await bridge.testPick!()) as string | null;
-        if (file === null) throw new DOMException("closed", "AbortError");
+        if (file === null) {
+          // Runs after the viewer has handled the rejection, which takes no task.
+          setTimeout(() => Object.assign(window, { testCancelled: true }));
+          throw new DOMException("closed", "AbortError");
+        }
         const name = file.split(/[\\/]/).pop()!;
         return [
           {
@@ -109,13 +121,16 @@ async function open(
             requestPermission: () => bridge.testPermission!(),
             getFile: async () => {
               const text = atob((await bridge.testRead!(file)) as string);
-              return new File([Uint8Array.from(text, (c) => c.charCodeAt(0))], name);
+              return new File([Uint8Array.from(text, (c) => c.charCodeAt(0))], name, {
+                lastModified: (await bridge.testModified!(file)) as number,
+              });
             },
             createWritable: async () => {
               let data = "";
               return {
                 write: async (bytes: Uint8Array) => {
                   for (const byte of bytes) data += String.fromCharCode(byte);
+                  await bridge.testBeforeCommit!();
                 },
                 close: async () => {
                   if (!(await bridge.testWrite!(file, btoa(data)))) {
@@ -177,7 +192,7 @@ function shownNotes(page: Page): Promise<string[]> {
 
 async function embedded(path: string): Promise<ViewerNotesFile> {
   const block = findNotesBlock(await readFile(path, "utf8"));
-  assert.ok(block, "file has no notes block");
+  assert.ok(block.json !== null, "file has no notes block");
   return JSON.parse(block.json) as ViewerNotesFile;
 }
 
@@ -211,7 +226,7 @@ test("saving changes only the notes block and the notes return from the file alo
       Buffer.from(" -->\r\n"),
     ]);
     await writeFile(path, original);
-    assert.equal(findNotesBlock(original.toString("utf8")), null);
+    assert.equal(findNotesBlock(original.toString("utf8")).json, null);
 
     const { page, picker, problems } = await open(browser, path);
     await save(page, /No notes to save yet/);
@@ -221,7 +236,7 @@ test("saving changes only the notes block and the notes return from the file alo
     await addNote(page, text);
     await save(page, /^Saved 1 note in report\.html\. Rebuilding/);
     const bytes = await readFile(path);
-    const block = findNotesBlock(bytes.toString("latin1"))!;
+    const block = findNotesBlock(bytes.toString("latin1"));
     assert.deepEqual(
       Buffer.concat([bytes.subarray(0, block.start), bytes.subarray(block.end)]),
       original,
@@ -380,10 +395,9 @@ test("refused, cancelled, and failed saves leave the file unchanged and ask agai
     await unchanged(path, /could not be saved/);
     picker.failWrite = false;
 
-    const picks = picker.picks;
     picker.cancel = true;
     await page.keyboard.press("Control+s");
-    while (picker.picks === picks) await new Promise((done) => setTimeout(done, 20));
+    await page.waitForFunction(() => "testCancelled" in window, undefined, { timeout: 5_000 });
     picker.cancel = false;
 
     // Notes this viewer cannot read are never replaced.
@@ -397,6 +411,13 @@ test("refused, cancelled, and failed saves leave the file unchanged and ask agai
         version: 1,
         documentId,
         pages: { one: [{ id: "no-place", text: "would be lost" }] },
+      }),
+      JSON.stringify({
+        format: "unslide-notes",
+        version: 1,
+        documentId,
+        pages: {},
+        deleted: { n: "bad" },
       }),
     ]) {
       await writeFile(
@@ -416,6 +437,151 @@ test("refused, cancelled, and failed saves leave the file unchanged and ask agai
     assert.deepEqual(await texts(path), ["keep me"]);
     assert.deepEqual(problems, []);
   });
+});
+
+test("a save keeps newer changes and does not overwrite a rebuild", async () => {
+  await scenario(async (browser, directory) => {
+    const path = await writeReport(resolve(directory, "report.html"));
+    const { page, picker } = await open(browser, path);
+    await addNote(page, "first");
+    await save(page, /^Saved 1 note/);
+    const editor = page.locator("unslide-viewer .note textarea");
+    const withText = async (text: string) => {
+      const saved = await readFile(path, "utf8");
+      const file = await embedded(path);
+      const [note] = file.pages.one!;
+      Object.assign(note!, { text, updatedAt: "2099-01-01T00:00:00.000Z" });
+      file.deleted = {};
+      await writeFile(
+        path,
+        saved.replace(findNotesBlock(saved).json!, () => JSON.stringify(file)),
+      );
+    };
+
+    // Browser storage refuses writes, so this edit stays pending and gets old.
+    await page.evaluate(() => {
+      Object.assign(window, { realSetItem: Storage.prototype.setItem });
+      Storage.prototype.setItem = () => {
+        throw new Error("full");
+      };
+    });
+    await editor.fill("older pending edit");
+    await page.keyboard.press("Escape");
+    await withText("newer in file");
+    await save(page, /^Saved 1 note/);
+    assert.deepEqual(await texts(path), ["newer in file"]);
+    await page.evaluate(() => {
+      Storage.prototype.setItem = (
+        window as unknown as { realSetItem: Storage["setItem"] }
+      ).realSetItem;
+    });
+
+    // Leaving a cleared editor shows a newer copy adopted meanwhile.
+    await writeFile(path, await readFile(await writeReport(resolve(directory, "built.html"))));
+    await page.evaluate((key) => localStorage.removeItem(key), storageKey);
+    const other = await open(browser, path);
+    await addNote(other.page, "shared");
+    await save(other.page, /^Saved 1 note/);
+    const cleared = other.page.locator("unslide-viewer .note textarea");
+    const shared = await readFile(path);
+    await cleared.fill("");
+    await writeFile(path, shared);
+    await withText("newer than the clearing");
+    await save(other.page, /^Saved 1 note/);
+    await other.page.keyboard.press("Escape");
+    assert.deepEqual(await shownNotes(other.page), ["newer than the clearing"]);
+    await save(other.page, /^Saved 1 note/);
+    assert.deepEqual(await texts(path), ["newer than the clearing"]);
+
+    // A save requested while another is being written follows it.
+    other.picker.beforeCommit = async () => {
+      await cleared.fill("typed during the save");
+      await other.page.keyboard.press("Control+s");
+    };
+    await other.page.keyboard.press("Control+s");
+    const deadline = Date.now() + 5_000;
+    while ((await texts(path))[0] !== "typed during the save") {
+      assert.ok(Date.now() < deadline, "the second save was dropped");
+      await new Promise((done) => setTimeout(done, 20));
+    }
+
+    // A rebuild that lands during the save is kept.
+    const rebuilt = (await readFile(path, "utf8")).replace("Second page", "Rebuilt second page");
+    other.picker.beforeCommit = () => writeFile(path, rebuilt);
+    await save(other.page, /changed while saving/);
+    assert.equal(await readFile(path, "utf8"), rebuilt);
+    assert.equal(picker.picks, 1);
+  });
+});
+
+test("only real markup counts as the notes block or the end of the body", async () => {
+  await scenario(async (browser, directory) => {
+    const id = "report\r\n2026";
+    const path = await writeReport(resolve(directory, "report.html"), id);
+    const example = `<script type="application/json" id="unslide-notes">${JSON.stringify({
+      format: "unslide-notes",
+      version: 1,
+      documentId: id,
+      pageOrder: ["one"],
+      pages: { one: [{ id: "n", text: "example", x: 0, y: 0 }] },
+    })}</script>`;
+    await writeFile(path, `${await readFile(path, "utf8")}<!-- ${example} goes before </body> -->`);
+    assert.deepEqual((await runUnslide(readEmbeddedNotes(path))).pages, []);
+
+    const { page } = await open(browser, path);
+    await addNote(page, "real");
+    await save(page, /^Saved 1 note/);
+    assert.deepEqual(await texts(path), ["real"]);
+
+    // A file cut off inside the block is damaged, not free of notes.
+    const saved = await readFile(path, "utf8");
+    await writeFile(path, saved.slice(0, findNotesBlock(saved).end - 20));
+    await assert.rejects(runUnslide(readEmbeddedNotes(path)));
+  });
+});
+
+test("notes parsing reports what it cannot keep", () => {
+  const body = "<svg><title/></svg><style>/* </body> */</style><p title='</body>'>";
+  assert.equal(findNotesBlock(`${body}</body></html>`).start, body.length);
+
+  const file = {
+    format: "unslide-notes",
+    version: 1,
+    documentId,
+    pageOrder: [] as unknown,
+    pages: {} as unknown,
+  };
+  const parse = (change: object) => parseNotes(JSON.stringify({ ...file, ...change }));
+  const dropped = (change: object) => {
+    const parsed = parse(change);
+    return parsed.kind === "notes" ? parsed.dropped : parsed.kind;
+  };
+  assert.equal(dropped({}), 0);
+  assert.equal(dropped({ version: { toString: null } }), "unreadable");
+  assert.deepEqual(parse({ version: 2 }), { kind: "incompatible", version: "2" });
+  assert.equal(dropped({ pages: [] }), "unreadable");
+  assert.equal(dropped({ pageOrder: ["one", 7] }), 1);
+  assert.equal(dropped({ pageOrder: "one" }), 1);
+  assert.equal(dropped({ deleted: { n: "bad" } }), 1);
+  assert.equal(dropped({ deleted: [] }), 1);
+  assert.equal(dropped({ deleted: { n: "+010000-01-01T00:00:00.000Z" } }), 0);
+
+  // A deletion hides the note it covers, but not a later edit.
+  const note = { text: "t", x: 0, y: 0, updatedAt: "2026-01-02T00:00:00.000Z" };
+  const parsed = parse({
+    pages: {
+      one: [
+        { ...note, id: "gone" },
+        { ...note, id: "kept" },
+      ],
+    },
+    deleted: { gone: note.updatedAt, kept: "2026-01-01T00:00:00.000Z" },
+  });
+  assert.ok(parsed.kind === "notes");
+  assert.deepEqual(
+    parsed.pages.get("one")?.map(({ id }) => id),
+    ["kept"],
+  );
 });
 
 test("without the file picker the reader is told to copy or download", async () => {
@@ -489,10 +655,9 @@ test("capture, PDF export, and unslide notes read a saved file", { timeout: 120_
 
     // A renamed page keeps its notes, listed last and without a number.
     const saved = await readFile(path, "utf8");
-    const block = findNotesBlock(saved)!;
-    const file = JSON.parse(block.json) as ViewerNotesFile;
+    const file = await embedded(path);
     file.pageOrder = ["two"];
-    await writeFile(path, saved.replace(block.json, JSON.stringify(file)));
+    await writeFile(path, saved.replace(findNotesBlock(saved).json!, JSON.stringify(file)));
     assert.deepEqual(
       (await runUnslide(readEmbeddedNotes(path))).pages.map(({ id, number }) => [id, number]),
       [

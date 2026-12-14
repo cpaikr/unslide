@@ -282,7 +282,7 @@ type CommandResult =
       documentId?: string; // absent when the file holds no saved notes
       pages: Array<{
         id: string;
-        number?: number; // absent when the report no longer has the page
+        number?: number; // 1-based position in the saved pageOrder, not the current HTML; absent when not listed there
         notes: Array<{
           id: string;
           text: string;

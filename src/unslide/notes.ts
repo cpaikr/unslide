@@ -26,13 +26,14 @@ export interface ViewerNotesFile {
   deleted?: Record<string, string>;
 }
 
+/** Where the block is, or where it belongs when the file has none. */
 export interface NotesBlock {
-  /** Offset of the block's first character. */
+  /** Offset of the block's first character, or of the place to insert one. */
   readonly start: number;
-  /** Offset after the block's last character. */
+  /** Offset after the block's last character; equals `start` without a block. */
   readonly end: number;
-  /** Text between the tags. */
-  readonly json: string;
+  /** Text between the tags, or null when the file has no block. */
+  readonly json: string | null;
 }
 
 export type ParsedNotes =
@@ -49,29 +50,44 @@ export type ParsedNotes =
     };
 
 /**
- * Finds the embedded notes block in HTML text. The viewer writes the block
- * with exactly this opening tag and puts it last in the body, so the last
- * match is the block.
+ * Finds the embedded notes block in HTML text, or the end of the body where it
+ * belongs. The viewer writes the block with exactly this opening tag. Comments,
+ * quoted attributes, and raw-text elements are skipped, since they can mention
+ * the same tags. Like a browser, this reads a block that is never closed to the
+ * end of the text, so a truncated file does not pass as one without notes.
  */
-export function findNotesBlock(html: string): NotesBlock | null {
+export function findNotesBlock(html: string): NotesBlock {
   const open = '<script type="application/json" id="unslide-notes">';
-  const close = "</script>";
-  const start = html.lastIndexOf(open);
-  if (start < 0) return null;
-  const contentStart = start + open.length;
-  const contentEnd = html.indexOf(close, contentStart);
-  if (contentEnd < 0) return null;
-  return {
-    start,
-    end: contentEnd + close.length,
-    json: html.slice(contentStart, contentEnd),
-  };
+  const markup =
+    /<!--(?:-?>|[\s\S]*?(?:--!?>|$))|<(\/?)([a-z][^\s/>]*)(?:"[^"]*"|'[^']*'|[^"'>])*>/gi;
+  let block: NotesBlock | null = null;
+  let bodyEnd = html.length;
+  for (let match = markup.exec(html); match; match = markup.exec(html)) {
+    const name = match[2]?.toLowerCase();
+    if (match[1]) {
+      if (name === "body") bodyEnd = match.index;
+      continue;
+    }
+    if (!name || !/^(?:script|style|textarea|title)$/.test(name)) continue;
+    // Inline SVG can hold an empty `<title/>` or `<style/>`.
+    if (match[0].endsWith("/>")) continue;
+    const contentStart = markup.lastIndex;
+    const closing = new RegExp(`</${name}(?=[\\s/>])[^>]*>`, "gi");
+    closing.lastIndex = contentStart;
+    const close = closing.exec(html);
+    const end = close ? closing.lastIndex : html.length;
+    if (match[0] === open) {
+      block = { start: match.index, end, json: html.slice(contentStart, close?.index) };
+    }
+    markup.lastIndex = end;
+  }
+  return block ?? { start: bodyEnd, end: bodyEnd, json: null };
 }
 
 /**
  * Reads notes format v1. Malformed entries are dropped and counted. A note
  * with a missing or malformed timestamp is kept with its other one, or with a
- * fixed old one, so it never outranks a real edit or deletion.
+ * fixed old one. A note deleted at or after its last update is left out.
  */
 export function parseNotes(raw: string): ParsedNotes {
   let parsed: unknown;
@@ -83,11 +99,16 @@ export function parseNotes(raw: string): ParsedNotes {
   if (typeof parsed !== "object" || parsed === null) return { kind: "unreadable" };
   const file = parsed as Record<string, unknown>;
   if (file.format !== "unslide-notes") return { kind: "unreadable" };
-  if (file.version !== 1) return { kind: "incompatible", version: String(file.version) };
+  if (file.version !== 1) {
+    return typeof file.version === "number" || typeof file.version === "string"
+      ? { kind: "incompatible", version: String(file.version) }
+      : { kind: "unreadable" };
+  }
   if (
     typeof file.documentId !== "string" ||
     typeof file.pages !== "object" ||
-    file.pages === null
+    file.pages === null ||
+    Array.isArray(file.pages)
   ) {
     return { kind: "unreadable" };
   }
@@ -95,10 +116,28 @@ export function parseNotes(raw: string): ParsedNotes {
   const oldest = "1970-01-01T00:00:00.000Z";
   const isTimestamp = (value: unknown): value is string =>
     typeof value === "string" &&
-    /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(value) &&
+    /^(?:\d{4}|[+-]\d{6})-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/.test(value) &&
     !Number.isNaN(Date.parse(value));
-  const pages = new Map<string, ViewerNote[]>();
   let dropped = 0;
+  const deleted = new Map<string, string>();
+  if (typeof file.deleted === "object" && file.deleted !== null && !Array.isArray(file.deleted)) {
+    for (const [id, time] of Object.entries(file.deleted)) {
+      if (isTimestamp(time)) deleted.set(id, time);
+      else dropped += 1;
+    }
+  } else if (file.deleted !== undefined) {
+    dropped += 1;
+  }
+  const pageOrder: string[] = [];
+  if (Array.isArray(file.pageOrder)) {
+    for (const id of file.pageOrder as unknown[]) {
+      if (typeof id === "string") pageOrder.push(id);
+      else dropped += 1;
+    }
+  } else if (file.pageOrder !== undefined) {
+    dropped += 1;
+  }
+  const pages = new Map<string, ViewerNote[]>();
   for (const [pageId, list] of Object.entries(file.pages)) {
     if (!Array.isArray(list)) {
       dropped += 1;
@@ -123,6 +162,9 @@ export function parseNotes(raw: string): ParsedNotes {
       }
       const created = isTimestamp(note.createdAt) ? note.createdAt : undefined;
       const updated = isTimestamp(note.updatedAt) ? note.updatedAt : undefined;
+      const updatedAt = updated ?? created ?? oldest;
+      const removal = deleted.get(note.id);
+      if (removal !== undefined && Date.parse(removal) >= Date.parse(updatedAt)) continue;
       valid.push({
         id: note.id,
         text: note.text,
@@ -130,23 +172,15 @@ export function parseNotes(raw: string): ParsedNotes {
         y: Math.min(1, Math.max(0, note.y)),
         anchor: typeof note.anchor === "string" ? note.anchor : "",
         createdAt: created ?? updated ?? oldest,
-        updatedAt: updated ?? created ?? oldest,
+        updatedAt,
       });
     }
     if (valid.length > 0) pages.set(pageId, valid);
   }
-  const deleted = new Map<string, string>();
-  if (typeof file.deleted === "object" && file.deleted !== null) {
-    for (const [id, time] of Object.entries(file.deleted)) {
-      if (isTimestamp(time)) deleted.set(id, time);
-    }
-  }
   return {
     kind: "notes",
     documentId: file.documentId,
-    pageOrder: Array.isArray(file.pageOrder)
-      ? file.pageOrder.filter((id): id is string => typeof id === "string")
-      : [],
+    pageOrder,
     pages,
     deleted,
     dropped,

@@ -26,7 +26,7 @@ export const readEmbeddedNotes = Effect.fn("notes.readEmbeddedNotes")(function* 
     ),
   );
   const block = findNotesBlock(html);
-  if (!block) return { inputPath, pages: [], dropped: 0 } satisfies EmbeddedNotes;
+  if (block.json === null) return { inputPath, pages: [], dropped: 0 } satisfies EmbeddedNotes;
 
   const notes = parseNotes(block.json);
   if (notes.kind !== "notes") {
