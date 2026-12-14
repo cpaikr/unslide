@@ -4,6 +4,7 @@ import { resolve } from "node:path";
 import { Clock, Effect, Exit, FileSystem, Option } from "effect";
 import type { CommandName, HelpResult } from "./cli-command.js";
 import type { ReportConfig } from "./config.js";
+import type { ViewerNote } from "./notes.js";
 
 const packageJson = createRequire(import.meta.url)("../../package.json") as {
   name: string;
@@ -106,6 +107,13 @@ export interface InspectedHtmlPage {
   readonly id: string;
   readonly number: number;
   readonly element: string;
+}
+
+/** One page's embedded notes; `number` is absent when the report no longer has the page. */
+export interface NotesPage {
+  readonly id: string;
+  readonly number?: number;
+  readonly notes: readonly ViewerNote[];
 }
 
 export interface CapturedHtmlPage {
@@ -264,6 +272,13 @@ export type CommandResult =
   | { readonly kind: "report"; readonly report: ReportState }
   | { readonly kind: "build"; readonly report: string; readonly html: FileEvidence }
   | { readonly kind: "inspect"; readonly html: FileEvidence; readonly pages: InspectedHtmlPage[] }
+  | {
+      readonly kind: "notes";
+      readonly report?: string;
+      readonly html: FileEvidence;
+      readonly documentId?: string;
+      readonly pages: NotesPage[];
+    }
   | {
       readonly kind: "capture";
       readonly report?: string;

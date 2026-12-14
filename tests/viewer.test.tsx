@@ -263,7 +263,7 @@ test("viewer is inactive on a plain load and leaves the document untouched", asy
     const withViewer = await writeFixture(resolve(directory, "viewer.html"));
     const withoutViewer = await writeFixture(resolve(directory, "plain.html"), { viewer: false });
     const html = await readFile(withViewer, "utf8");
-    assert.equal((html.match(/<script data-unslide-viewer="">/g) ?? []).length, 1);
+    assert.equal(html.split(`<script data-unslide-viewer="${documentId}">`).length, 2);
 
     await withBrowser(async (browser) => {
       const viewer = await openPage(browser, pathToFileURL(withViewer).href);
@@ -503,13 +503,13 @@ test("notes survive reload and a rebuild that keeps document and page IDs", asyn
       await page.mouse.move(noteBox.x, noteBox.y);
       await page.mouse.click(noteBox.x, noteBox.y);
       assert.deepEqual((await snapshot(page)).notes, []);
-      assert.equal(
-        await page.evaluate(
-          (key) => window.localStorage.getItem(key),
-          `unslide:notes:${documentId}`,
-        ),
-        null,
-      );
+      // Only the deletion is recorded, so an older copy in the file stays deleted.
+      const afterDelete = JSON.parse((await storedValue(page)) ?? "null") as {
+        pages: object;
+        deleted: object;
+      };
+      assert.deepEqual(afterDelete.pages, {});
+      assert.equal(Object.keys(afterDelete.deleted).length, 1);
       assert.deepEqual(problems, []);
     });
   } finally {
@@ -989,7 +989,6 @@ test("stored notes with missing or malformed timestamps export valid ones", asyn
         storageKey,
         seeded,
       ] as const);
-      const before = Date.now();
       await page.keyboard.press("p");
       const file = await downloadedNotes(page);
       const iso = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/;
@@ -1003,7 +1002,7 @@ test("stored notes with missing or malformed timestamps export valid ones", asyn
         if (note.text === "Valid") {
           assert.equal(note.createdAt, "2026-01-01T00:00:00.000Z");
         } else {
-          assert.ok(Date.parse(note.createdAt) >= before - 1000, "replaced by the load time");
+          assert.equal(note.updatedAt, "1970-01-01T00:00:00.000Z", "never outranks a real edit");
         }
       }
       assert.deepEqual(problems, []);
@@ -1210,7 +1209,7 @@ process.stdout.write(renderToStaticMarkup(createElement(PresentationViewer, { do
         ],
         { cwd: repositoryRoot, env: environment },
       );
-      assert.match(distScript, /^<script data-unslide-viewer="">/);
+      assert.ok(distScript.startsWith(`<script data-unslide-viewer="${documentId}">`));
       assert.doesNotMatch(distScript, /__name\(/, "tsc output needs no keepNames shim");
 
       const sourcePath = await writeFixture(resolve(directory, "source.html"));

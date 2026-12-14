@@ -61,6 +61,23 @@ test("Goal 4 command grammar models report, artifact, selector, and review targe
     pageNumber: 3,
     target: { kind: "report", report: "board-review" },
   });
+  assert.deepEqual(parsed(["notes", "board-review"]), {
+    kind: "notes",
+    target: { kind: "report", report: "board-review" },
+  });
+  assert.deepEqual(parsed(["notes", "--artifact", "report.html"]), {
+    kind: "notes",
+    target: { kind: "artifact", path: "report.html" },
+  });
+  for (const argv of [
+    ["notes"],
+    ["notes", "--artifact"],
+    ["notes", "one", "two"],
+    ["notes", "board-review", "--artifact", "report.html"],
+    ["notes", "board-review", "--full"],
+  ]) {
+    assert.equal(rejected(argv).command, "notes");
+  }
   assert.deepEqual(parsed(["review", "board-review", "--page-id", "summary", "--pdf"]), {
     kind: "review",
     full: false,

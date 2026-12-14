@@ -68,7 +68,7 @@ A report may place the optional viewer from `unslide/react` in `<body>`:
 <PresentationViewer documentId="0b6f3c8e-5d1a-4c2b-9e7f-3a4b5c6d7e8f" />
 ```
 
-It renders one inline `<script data-unslide-viewer>`. On a plain load the
+It renders one inline `<script data-unslide-viewer="<documentId>">`. On a plain load the
 script only registers listeners and reads the URL fragment; it adds no element,
 style, or attribute, so protocol validation, HTML capture, and PDF export
 behave as without it. The viewer does not change the page model above.
@@ -123,7 +123,8 @@ absolutely positioned descendants while it is shown.
 
 ### Notes Format v1
 
-Browser storage and the downloaded file hold the same JSON object:
+Browser storage, the downloaded file, and the [embedded notes
+block](#embedded-notes-block) hold the same JSON object:
 
 ```json
 {
@@ -154,6 +155,7 @@ Browser storage and the downloaded file hold the same JSON object:
 | `documentId` | The `documentId` the report passed to the viewer                                                             |
 | `pageOrder`  | The document's page IDs in DOM order when the object was written                                             |
 | `pages`      | Notes keyed by page ID; key order carries no meaning, so order pages by `pageOrder`                          |
+| `deleted`    | Optional. ISO 8601 UTC deletion times keyed by note ID, so an older copy does not bring a note back          |
 | `id`         | Note identifier, unique within the object                                                                    |
 | `text`       | Nonempty, trimmed note text; may contain line breaks                                                         |
 | `x`, `y`     | Placement point as fractions (0 to 1) of the page box, from its top-left corner                              |
@@ -163,8 +165,9 @@ Browser storage and the downloaded file hold the same JSON object:
 
 A reader of this format should tolerate a stored note whose `createdAt` or
 `updatedAt` is missing or not an ISO 8601 UTC time: the viewer keeps such a
-note and substitutes the time it read storage, so everything it writes or
-exports carries valid timestamps.
+note and substitutes its other timestamp, or 1970-01-01 when neither is valid,
+so everything it writes or exports carries valid timestamps and such a note
+never outranks a real edit or deletion.
 
 Each page's notes are listed in reading order: top to bottom, then left to
 right. A page ID in `pages` but not in `pageOrder` is unmatched: the page was
@@ -188,9 +191,40 @@ and Download still include them, and saved once the stored object is removed or
 readable again. When storage is unavailable, notes last only until the page is
 closed or reloaded.
 
+### Embedded Notes Block
+
+Ctrl+S (Cmd+S on macOS) or the toolbar button in presentation mode writes the
+notes into the HTML file. The artifact then holds one block, last in `<body>`:
+
+```html
+<script type="application/json" id="unslide-notes">{"format":"unslide-notes",…}</script>
+```
+
+- The opening tag is exactly as shown, and the ID is reserved for this block.
+- The content is the notes format v1 object. Every `<` and non-ASCII character
+  is a JSON `\u` escape, so the block ends at the first `</script>` and reads
+  the same in any ASCII-compatible file encoding.
+- The block is optional and inert: validation, capture, and PDF export treat an
+  artifact the same with or without it.
+
+Saving uses the browser's file picker, which the reader answers once per page
+load. The viewer edits the chosen file's own bytes and changes nothing outside
+the block. It leaves the file unchanged when the file's viewer script names
+another document ID, when the file already holds a notes block the viewer
+cannot read completely, or when the reader declines write access. Where the browser has
+no file picker, notes stay in browser storage, copy, and download.
+
+Opening presentation mode combines the embedded notes with browser storage, and
+saving also combines notes added to the file since it was opened. For each note
+ID the copy with the newest `updatedAt` wins, and a deletion wins over any copy
+not updated after it. `unslide build` writes a new file without the block;
+notes saved or edited in this browser return from its storage.
+
+`unslide notes` prints the block's notes without a browser.
+
 ## Public Surface
 
-The public contract is this HTML shape, the viewer fragment, and the notes
-format. Validation, browser loading, capture, and the viewer's internals remain
+The public contract is this HTML shape, the viewer fragment, the notes format,
+and the embedded notes block. Validation, browser loading, capture, and the viewer's internals remain
 packaged implementation details; there is no public Playwright or validator
 API.

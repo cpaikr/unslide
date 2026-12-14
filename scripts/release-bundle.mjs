@@ -267,7 +267,7 @@ export function certifyConsumer(
   expectCli("build", ["build", "report"], 0, ({ result }) => assert.equal(result.kind, "build"));
   assert.match(
     readFileSync(join(consumerRoot, "artifacts", "report.html"), "utf8"),
-    /<script data-unslide-viewer="">/,
+    /<script data-unslide-viewer="[^"]+">/,
     "Scaffold build did not include the presentation viewer",
   );
   return { manifest, tarball, outputs };

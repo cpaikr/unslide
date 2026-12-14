@@ -141,8 +141,8 @@ document ID and the page ID, so they survive a rebuild that keeps both IDs.
 Changing the document ID detaches existing notes; notes of a renamed or removed
 page are kept as unmatched. The reader copies all notes to the clipboard as
 plain text grouped by page, or downloads them as machine-readable JSON.
-Writing notes into the HTML file on explicit save is a later stage, planned in
-[viewer in-file save](../plans/viewer-in-file-save.md).
+An explicit save writes the notes into the HTML file, so one file carries the
+report and its notes; a rebuild produces a file without them.
 
 The viewer never restyles report pages outside presentation mode, and report
 styles do not reach the viewer's shadow root. While presenting it transforms

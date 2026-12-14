@@ -182,5 +182,4 @@ None for this plan.
 
 ## Next action
 
-None. [Viewer in-file save](viewer-in-file-save.md) waits for evidence from real
-meetings.
+None. [Viewer in-file save](viewer-in-file-save.md) continues the work.

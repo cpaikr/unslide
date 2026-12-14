@@ -17,6 +17,7 @@ type CommandName =
   | "report"
   | "build"
   | "inspect"
+  | "notes"
   | "capture"
   | "export"
   | "inspect-pdf"
@@ -119,7 +120,8 @@ truncation only for commands that accept it, never cause or stack redaction.
 
 The initial warning code is `sensitive-output-not-ignored`, emitted by `init`
 or `add` when conventional report outputs are not covered by an existing
-ignore file. Warning codes are stable within a result-schema version.
+ignore file. `notes-entries-ignored` is emitted by `notes` when embedded entries
+do not match the notes format and were left out. Warning codes are stable within a result-schema version.
 
 ## Shared Evidence Types
 
@@ -273,6 +275,25 @@ type CommandResult =
   | { kind: "report"; report: ReportState }
   | { kind: "build"; report: string; html: FileEvidence }
   | { kind: "inspect"; html: FileEvidence; pages: InspectedHtmlPage[] }
+  | {
+      kind: "notes";
+      report?: string;
+      html: FileEvidence;
+      documentId?: string; // absent when the file holds no saved notes
+      pages: Array<{
+        id: string;
+        number?: number; // absent when the report no longer has the page
+        notes: Array<{
+          id: string;
+          text: string;
+          x: number;
+          y: number;
+          anchor: string;
+          createdAt: string;
+          updatedAt: string;
+        }>;
+      }>;
+    }
   | {
       kind: "capture";
       report?: string;

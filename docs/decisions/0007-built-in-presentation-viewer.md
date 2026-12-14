@@ -52,8 +52,15 @@ The viewer:
 Delivery has two stages. The first ships everything above. The second writes
 notes into the HTML file itself on explicit save (Ctrl+S): the reader grants
 read-write access to the file, and the viewer replaces only the embedded notes
-block in the file's own text. The second stage starts after the first has been
-used in real meetings and a single portable file is still wanted.
+block in the file's own text. The second stage was to wait until the first had
+been used in real meetings and a single portable file was still wanted; on
+2026-12-14 the user chose to build it without waiting.
+
+Copies of the notes in the file and in browser storage combine by note ID: the
+newest update wins, and recorded deletion times keep an older copy from
+bringing a note back. Asking the reader to resolve differences was rejected
+because it would interrupt a meeting for a choice the timestamps already
+settle.
 
 Viewer UI and notes are screen-only. They never appear in print media, so PDF
 export and HTML capture are unchanged whether or not the viewer is present.

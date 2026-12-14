@@ -14,6 +14,7 @@ directory or its parents.
 | `unslide report <name>`        | one report's path state              | nothing                                | observes paths only                                   |
 | `unslide build <name>`         | report source                        | standalone HTML                        | evaluates current source                              |
 | `unslide inspect <name>`       | existing HTML                        | nothing                                | never rebuilds HTML                                   |
+| `unslide notes <name>`         | existing HTML                        | nothing                                | prints viewer notes saved in the file                 |
 | `unslide capture <name>`       | existing HTML                        | managed HTML page PNGs                 | never rebuilds HTML                                   |
 | `unslide export <name>`        | existing HTML                        | validated PDF                          | never rebuilds HTML                                   |
 | `unslide inspect-pdf <name>`   | existing PDF                         | managed PDF page PNGs                  | never exports PDF                                     |
@@ -38,6 +39,7 @@ directory:
 
 ```sh
 unslide inspect --artifact report.html
+unslide notes --artifact report.html
 unslide capture --artifact report.html --output .tmp/html-pages
 unslide export --artifact report.html --output artifacts/report.pdf
 unslide inspect-pdf --artifact artifacts/report.pdf --output .tmp/pdf-pages

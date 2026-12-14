@@ -11,6 +11,7 @@ export type CommandName =
   | "report"
   | "build"
   | "inspect"
+  | "notes"
   | "capture"
   | "export"
   | "inspect-pdf"
@@ -55,6 +56,12 @@ export type ParsedCommand =
   | {
       readonly kind: "inspect";
       readonly full: boolean;
+      readonly target:
+        | { readonly kind: "report"; readonly report: string }
+        | { readonly kind: "artifact"; readonly path: string };
+    }
+  | {
+      readonly kind: "notes";
       readonly target:
         | { readonly kind: "report"; readonly report: string }
         | { readonly kind: "artifact"; readonly path: string };
@@ -130,6 +137,7 @@ const COMMAND_NAMES = new Set<CommandName>([
   "report",
   "build",
   "inspect",
+  "notes",
   "capture",
   "export",
   "inspect-pdf",
@@ -289,6 +297,8 @@ export function topHelp(invocation: string): HelpResult {
       { command: "build <name>", description: "Build a named report to standalone HTML" },
       { command: "inspect <name>", description: "Validate a named report HTML artifact" },
       { command: "inspect --artifact <html>", description: "Validate standalone HTML" },
+      { command: "notes <name>", description: "Print notes saved in a named report HTML" },
+      { command: "notes --artifact <html>", description: "Print notes saved in standalone HTML" },
       { command: "capture <name>", description: "Capture a named report HTML pages" },
       {
         command: "capture --artifact <html> --output <directory>",
@@ -365,6 +375,24 @@ export function commandHelp(
       examples: [
         `${invocation} inspect report`,
         `${invocation} inspect --artifact artifacts/report.html`,
+      ],
+    };
+  }
+  if (command === "notes") {
+    return {
+      kind: "help",
+      usage: `${invocation} notes <name> | ${invocation} notes --artifact <html>`,
+      flags: [
+        {
+          flag: "--artifact <html>",
+          description: "Read standalone HTML instead of a configured report",
+        },
+        helpFlag(),
+        ...globals,
+      ],
+      examples: [
+        `${invocation} notes report`,
+        `${invocation} notes --artifact artifacts/report.html`,
       ],
     };
   }
@@ -675,6 +703,45 @@ function parseInspect(argv: readonly string[], invocation: string): CommandParse
     ok: true,
     value: { kind: "inspect", full: fullCount === 1, target: { kind: "report", report } },
   };
+}
+
+function parseNotesCommand(argv: readonly string[], invocation: string): CommandParseResult {
+  const help = commandHelp(invocation, "notes");
+  const scanned = scanCommandArguments(
+    argv,
+    "notes",
+    help,
+    new Set(["--artifact"]),
+    new Set(["--help"]),
+  );
+  if (!scanned.ok) return scanned.result;
+  const args = scanned.value;
+  if (args.positionals.length > 1) {
+    return parseFailure(
+      "notes",
+      `Unexpected argument ${JSON.stringify(args.positionals[1])} for notes.`,
+      help,
+    );
+  }
+  const report = args.positionals[0];
+  if (report !== undefined && args.seen.has("--artifact")) {
+    return parseFailure(
+      "notes",
+      "notes accepts either one report name or --artifact, not both.",
+      help,
+    );
+  }
+  if (report && !isReportName(report)) return invalidReportName("notes", report, help);
+  if (args.booleans.has("--help")) return { ok: true, value: { kind: "help", help } };
+  const artifact = args.values.get("--artifact");
+  if (args.seen.has("--artifact") && !artifact) {
+    return parseFailure("notes", "--artifact requires one HTML path.", help);
+  }
+  if (artifact) {
+    return { ok: true, value: { kind: "notes", target: { kind: "artifact", path: artifact } } };
+  }
+  if (!report) return parseFailure("notes", "notes requires a report name or --artifact.", help);
+  return { ok: true, value: { kind: "notes", target: { kind: "report", report } } };
 }
 
 interface ScannedCommandArguments {
@@ -1054,6 +1121,7 @@ export function parseCommand(argv: readonly string[], invocation: string): Comma
   if (command === "init") return parseInit(argv, invocation);
   if (command === "add") return parseAdd(argv, invocation);
   if (command === "inspect") return parseInspect(argv, invocation);
+  if (command === "notes") return parseNotesCommand(argv, invocation);
   if (command === "capture" || command === "export") {
     return parseCaptureOrExport(argv, invocation, command);
   }

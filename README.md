@@ -187,6 +187,7 @@ scaled to the window, and keeps the page in the URL so a reload returns to it.
 | `N`, or double-click the page | Add a note                            |
 | `C`                           | Copy all notes as text                |
 | `D`                           | Download all notes as JSON            |
+| Ctrl+S                        | Save all notes in the HTML file       |
 | Esc                           | Finish editing a note, then exit      |
 
 The toolbar at the bottom offers the same actions. Notes are typed text placed
@@ -206,8 +207,20 @@ the document ID detaches every note; renaming or removing a page moves its
 notes to an "unmatched page" group in copies and downloads. Saved notes stay in
 that browser profile and disappear if its site data is cleared; copy or
 download them to keep or share them. Several tabs can present the same report:
-each save merges by note, so notes added or deleted in another tab survive. Printing, HTML capture, and PDF export
-never show the viewer or notes. The viewer needs page ancestors without
+each save merges by note, so notes added or deleted in another tab survive.
+
+Ctrl+S puts the notes in the HTML file itself, so one file carries the report
+and its notes to another reader or machine. The first time, Chrome asks you to
+choose the file and allow editing: pick the report you have open. Later saves go
+to the same file until you close or reload the page. Edits after a save stay in
+browser storage until you press Ctrl+S again. `unslide build` replaces the file
+without its saved notes; notes you wrote or saved in this browser reappear from
+its storage, so save again to put them in the new file. `unslide notes <name>`
+prints the saved notes for a script or coding agent. Browsers without Chrome's
+file picker keep copy and download.
+
+Printing, HTML capture, and PDF export never show the viewer or notes. The
+viewer needs page ancestors without
 transforms, overflow clipping, or stacking contexts; the
 [protocol](docs/PROTOCOL.md#layout-constraint) lists the conditions, and the
 browser console names any offending element.

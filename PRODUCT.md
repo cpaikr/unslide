@@ -108,7 +108,7 @@ records the print and validation contract.
 
 An optional built-in viewer presents the same HTML one page at a time with
 keyboard navigation and typed notes that can be copied or downloaded for
-agents and, in a later stage, saved into the file.
+agents or saved into the file.
 [D7](docs/decisions/0007-built-in-presentation-viewer.md) records its scope;
 viewer UI and notes never reach print, capture, or PDF.
 
