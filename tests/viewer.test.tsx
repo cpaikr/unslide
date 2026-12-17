@@ -142,7 +142,10 @@ async function openPage(browser: Browser, url: string, initScript?: string): Pro
 }
 
 interface ViewerSnapshot {
+  /** Presentation mode is on. */
   active: boolean;
+  /** The viewer's UI exists, in either mode. */
+  shown: boolean;
   hash: string;
   current: string | null;
   notes: string[];
@@ -156,7 +159,8 @@ function snapshot(page: Page): Promise<ViewerSnapshot> {
       (element) => element.style.zIndex !== "",
     );
     return {
-      active: shadow !== undefined && shadow !== null,
+      active: Boolean(shadow?.querySelector(".presenting")),
+      shown: shadow !== undefined && shadow !== null,
       hash: window.location.hash,
       current: current?.getAttribute("data-unslide-page") ?? null,
       notes: Array.from(
@@ -184,8 +188,13 @@ async function waitForMessage(messages: string[], pattern: RegExp): Promise<void
   }
 }
 
+/** The document without the viewer's own host element. */
 function documentMarkup(page: Page): Promise<string> {
-  return page.evaluate(() => document.documentElement.outerHTML);
+  return page.evaluate(() => {
+    const clone = document.documentElement.cloneNode(true) as HTMLElement;
+    clone.querySelector("unslide-viewer")?.remove();
+    return clone.outerHTML;
+  });
 }
 
 const storageKey = `unslide:notes:${documentId}`;
@@ -257,7 +266,7 @@ test("a tag-shaped document ID builds and keys notes by the exact ID", async () 
   }
 });
 
-test("viewer is inactive on a plain load and leaves the document untouched", async () => {
+test("a plain load leaves the document untouched until the reader's first input", async () => {
   const directory = await temporaryDirectory("unslide-viewer-plain-");
   try {
     const withViewer = await writeFixture(resolve(directory, "viewer.html"));
@@ -268,15 +277,32 @@ test("viewer is inactive on a plain load and leaves the document untouched", asy
     await withBrowser(async (browser) => {
       const viewer = await openPage(browser, pathToFileURL(withViewer).href);
       const plain = await openPage(browser, pathToFileURL(withoutViewer).href);
-      await viewer.page.keyboard.press("ArrowRight");
-      await viewer.page.keyboard.press("n");
-      const viewerMarkup = await viewer.page.evaluate(() => {
-        const clone = document.documentElement.cloneNode(true) as HTMLElement;
-        clone.querySelector("script[data-unslide-viewer]")?.remove();
-        return clone.outerHTML;
-      });
-      assert.equal(viewerMarkup, await documentMarkup(plain.page));
+      const withoutScript = () =>
+        viewer.page.evaluate(() => {
+          const clone = document.documentElement.cloneNode(true) as HTMLElement;
+          clone.querySelector("script[data-unslide-viewer]")?.remove();
+          return clone.outerHTML;
+        });
+      const plainMarkup = await documentMarkup(plain.page);
+      // Scrolling by script, as capture does, is not reader input.
+      await viewer.page.evaluate(() => window.scrollTo(0, 200));
+      assert.equal(await withoutScript(), plainMarkup);
+      assert.equal((await snapshot(viewer.page)).shown, false);
+
+      // The first input adds only the viewer's host element.
+      await viewer.page.mouse.move(40, 40);
+      assert.equal((await snapshot(viewer.page)).shown, true);
       assert.equal((await snapshot(viewer.page)).active, false);
+      await viewer.page.keyboard.press("ArrowRight");
+      assert.equal(
+        await viewer.page.evaluate(() => {
+          const clone = document.documentElement.cloneNode(true) as HTMLElement;
+          clone.querySelector("script[data-unslide-viewer]")?.remove();
+          clone.querySelector("unslide-viewer")?.remove();
+          return clone.outerHTML;
+        }),
+        plainMarkup,
+      );
       assert.deepEqual(
         await viewer.page.evaluate(() => [
           document.adoptedStyleSheets.length,
@@ -704,7 +730,7 @@ test("print media hides the viewer, and printing exits presentation mode", async
       await page.emulateMedia({ media: "print" });
       const hidden = await page.evaluate(() => {
         const shadow = document.querySelector("unslide-viewer")!.shadowRoot!;
-        return [".ui", ".backdrop", ".notes", ".note", ".toolbar"].map((selector) => {
+        return [".ui", ".backdrop", ".layers", ".note", ".toolbar"].map((selector) => {
           const element = shadow.querySelector(selector)!;
           return [selector, getComputedStyle(element).display, element.getClientRects().length];
         });
@@ -712,7 +738,7 @@ test("print media hides the viewer, and printing exits presentation mode", async
       assert.deepEqual(hidden, [
         [".ui", "none", 0],
         [".backdrop", "none", 0],
-        [".notes", "none", 0],
+        [".layers", "none", 0],
         [".note", "none", 0],
         [".toolbar", "none", 0],
       ]);
@@ -753,7 +779,9 @@ test("toolbar buttons act like keys and in-report links leave presentation", asy
       await page.evaluate(() => {
         window.location.hash = "#gamma-caption";
       });
-      await page.waitForFunction(() => document.querySelector("unslide-viewer") === null);
+      await page.waitForFunction(
+        () => !document.querySelector("unslide-viewer")?.shadowRoot?.querySelector(".presenting"),
+      );
       const result = await page.evaluate(() => {
         const box = document.getElementById("gamma-caption")!.getBoundingClientRect();
         return {
@@ -1023,7 +1051,19 @@ section[data-unslide-page] {
 }`,
     });
     await withBrowser(async (browser) => {
-      const { page, problems } = await openPage(browser, pathToFileURL(path).href);
+      const { page, problems } = await openPage(
+        browser,
+        pathToFileURL(path).href,
+        `localStorage.setItem(${JSON.stringify(storageKey)}, ${JSON.stringify(
+          JSON.stringify({
+            format: "unslide-notes",
+            version: 1,
+            documentId,
+            pageOrder: [],
+            pages: { beta: [testNote("layer", "Layer")] },
+          }),
+        )});`,
+      );
       const before = await documentMarkup(page);
       await page.evaluate(() => {
         window.location.hash = "#present=beta";
@@ -1037,7 +1077,7 @@ section[data-unslide-page] {
         const box = beta.getBoundingClientRect();
         const layer = document
           .querySelector("unslide-viewer")!
-          .shadowRoot!.querySelector(".notes")!
+          .shadowRoot!.querySelector(".page-layer")!
           .getBoundingClientRect();
         const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
         return {

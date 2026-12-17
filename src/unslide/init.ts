@@ -126,7 +126,7 @@ export default (
         <h1>Replace this page with your report.</h1>
         <p>Edit ${reportName}.tsx and keep every visual decision in your source.</p>
       </main>
-      {/* Optional viewer: press P in the browser to present and take notes. Keep documentId unchanged so saved notes re-attach after rebuilds. */}
+      {/* Optional viewer: open the HTML in Chrome to take notes on text or elements, or press P to present. Keep documentId unchanged so saved notes re-attach after rebuilds. */}
       <PresentationViewer documentId="${documentId}" />
     </body>
   </html>
@@ -153,7 +153,7 @@ const BusinessReport: ReportComponent = () => (
     </head>
     <body>
       {pageManifest.map((page, index) => renderPage(page, index, pageManifest))}
-      {/* Optional viewer: press P in the browser to present and take notes. Keep documentId unchanged so saved notes re-attach after rebuilds. */}
+      {/* Optional viewer: open the HTML in Chrome to take notes on text or elements, or press P to present. Keep documentId unchanged so saved notes re-attach after rebuilds. */}
       <PresentationViewer documentId="${documentId}" />
     </body>
   </html>

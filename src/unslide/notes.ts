@@ -6,6 +6,16 @@
  * self-contained: no imports and no references to module scope.
  */
 
+/**
+ * What a note is about, beyond its point. `x` and `y` still place the note,
+ * so a target that no longer resolves leaves the note where it was.
+ */
+export type NoteTarget =
+  /** Whitespace-collapsed selected text, with up to 32 characters around it. */
+  | { kind: "text"; quote: string; prefix: string; suffix: string }
+  /** A `:scope > …:nth-child(n)` path from the page element. */
+  | { kind: "element"; selector: string };
+
 export interface ViewerNote {
   id: string;
   text: string;
@@ -14,6 +24,7 @@ export interface ViewerNote {
   anchor: string;
   createdAt: string;
   updatedAt: string;
+  target?: NoteTarget;
 }
 
 export interface ViewerNotesFile {
@@ -87,7 +98,8 @@ export function findNotesBlock(html: string): NotesBlock {
 /**
  * Reads notes format v1. Malformed entries are dropped and counted. A note
  * with a missing or malformed timestamp is kept with its other one, or with a
- * fixed old one. A note deleted at or after its last update is left out.
+ * fixed old one. A note deleted at or after its last update is left out. A
+ * malformed target is dropped and counted, and the note kept without it.
  */
 export function parseNotes(raw: string): ParsedNotes {
   let parsed: unknown;
@@ -163,6 +175,22 @@ export function parseNotes(raw: string): ParsedNotes {
       const created = isTimestamp(note.createdAt) ? note.createdAt : undefined;
       const updated = isTimestamp(note.updatedAt) ? note.updatedAt : undefined;
       const updatedAt = updated ?? created ?? oldest;
+      const target = note.target as Record<string, unknown> | null | undefined;
+      const textTarget =
+        typeof target === "object" &&
+        target !== null &&
+        target.kind === "text" &&
+        typeof target.quote === "string" &&
+        target.quote !== "" &&
+        typeof target.prefix === "string" &&
+        typeof target.suffix === "string";
+      const elementTarget =
+        typeof target === "object" &&
+        target !== null &&
+        target.kind === "element" &&
+        typeof target.selector === "string" &&
+        /^:scope(?: > [a-z][\w-]*:nth-child\(\d+\))+$/i.test(target.selector);
+      if (target !== undefined && !textTarget && !elementTarget) dropped += 1;
       const removal = deleted.get(note.id);
       if (removal !== undefined && Date.parse(removal) >= Date.parse(updatedAt)) continue;
       valid.push({
@@ -173,6 +201,19 @@ export function parseNotes(raw: string): ParsedNotes {
         anchor: typeof note.anchor === "string" ? note.anchor : "",
         createdAt: created ?? updated ?? oldest,
         updatedAt,
+        ...(textTarget
+          ? {
+              target: {
+                kind: "text" as const,
+                quote: target.quote as string,
+                prefix: target.prefix as string,
+                suffix: target.suffix as string,
+              },
+            }
+          : {}),
+        ...(elementTarget
+          ? { target: { kind: "element" as const, selector: target.selector as string } }
+          : {}),
       });
     }
     if (valid.length > 0) pages.set(pageId, valid);
