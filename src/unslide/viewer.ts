@@ -154,23 +154,34 @@ export function viewerClient(config: ViewerConfig, format: NotesFormat): void {
     hoverLabel: HTMLElement;
     toolbar: HTMLElement;
     toast: HTMLElement;
+    panel: HTMLElement;
+    panelList: HTMLElement;
+    panelCount: HTMLElement;
+    panelClose: HTMLButtonElement;
+    menu: HTMLElement;
     presentButton: HTMLButtonElement;
     noteButton: HTMLButtonElement;
-    textButton: HTMLButtonElement;
-    elementButton: HTMLButtonElement;
+    tools: HTMLElement;
+    toolButtons: Record<"select" | Tool, HTMLButtonElement>;
+    toolSwitch: HTMLButtonElement;
     visibilityButton: HTMLButtonElement;
     exportButtons: HTMLButtonElement[];
     idleTimer: number | undefined;
     toastTimer: number | undefined;
     frame: number | undefined;
+    panelFrame: number | undefined;
   }
 
-  /** A shown note and its target as found in the page, once per render. */
+  /**
+   * A shown note: its card in the panel and, on a page that is shown, its
+   * target as found there or its numbered pin. Rebuilt on every render.
+   */
   interface Placed {
     note: ViewerNote;
-    page: HTMLElement;
+    page: HTMLElement | null;
     element: HTMLElement;
     marks: HTMLElement;
+    pin: HTMLElement | null;
     range: Range | null;
     target: Element | null;
   }
@@ -180,7 +191,12 @@ export function viewerClient(config: ViewerConfig, format: NotesFormat): void {
   let shell: Shell | null = null;
   let presentation: Presentation | null = null;
   let tool: Tool | null = null;
+  // Hides the panel with every mark and pin. Until the reader shows or hides
+  // it (`panelChoice`), the panel is shown exactly when there are notes.
   let notesHidden = false;
+  let panelChoice: boolean | null = null;
+  // The page whose group the panel last followed in document mode.
+  let followedPage: string | null = null;
   let placed: Placed[] = [];
   // Overlay layers by page, positioned over each page box.
   const pageLayers = new Map<HTMLElement, HTMLElement>();
@@ -228,6 +244,8 @@ export function viewerClient(config: ViewerConfig, format: NotesFormat): void {
   --accent: #f2c94c;
   --note: #ffe68a;
   --note-ink: #2b2406;
+  --panel-width: clamp(264px, 28vw, 320px);
+  --sheet-height: min(46vh, 360px);
   --font: system-ui, -apple-system, "Segoe UI", Roboto, "Apple SD Gothic Neo", "Noto Sans KR", sans-serif;
 }
 .ui *, .ui *::before, .ui *::after { box-sizing: border-box; }
@@ -380,26 +398,85 @@ svg {
   transition: opacity 200ms cubic-bezier(0.16, 1, 0.3, 1), transform 200ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 .toast.visible { opacity: 1; transform: none; }
+/* Notes panel: every note in one place, like the comments pane of a slide editor. */
+.panel {
+  position: fixed;
+  z-index: ${zBackdrop + 4};
+  top: 12px;
+  right: 12px;
+  bottom: 12px;
+  display: flex;
+  flex-direction: column;
+  width: var(--panel-width);
+  border-radius: 14px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 16px 40px rgb(0 0 0 / 36%), 0 2px 6px rgb(0 0 0 / 26%);
+  font: 400 13px/1.4 var(--font);
+  pointer-events: auto;
+  animation: slide 220ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.ui.panel-open .chrome { right: calc(var(--panel-width) + 12px); }
+.panel-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 48px;
+  padding: 6px 6px 6px 16px;
+}
+.panel-title { color: #fff; font-size: 14px; font-weight: 600; }
+.panel-count { color: var(--ink-muted); font-variant-numeric: tabular-nums; }
+.panel-head button { width: 32px; height: 32px; margin-left: auto; }
+.panel-head svg { width: 16px; height: 16px; }
+.panel-list {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 0 12px 12px;
+  scrollbar-color: rgb(255 255 255 / 22%) transparent;
+  scrollbar-width: thin;
+}
+.group + .group { margin-top: 18px; }
+.group-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 2px 4px 8px;
+  color: var(--ink-muted);
+  font-size: 12px;
+  font-weight: 600;
+  transition: color 150ms ease-out;
+}
+.group-head span + span {
+  overflow: hidden;
+  font-weight: 400;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.group.current .group-head { color: #fff; }
+.group-notes { display: grid; gap: 8px; }
+.empty { margin: 20px 10px; color: var(--ink-muted); text-align: center; text-wrap: pretty; }
+.empty strong { display: block; margin-bottom: 4px; color: var(--ink); font-weight: 600; }
 .note {
-  position: absolute;
-  z-index: 1;
-  width: clamp(150px, 40%, 224px);
-  translate: calc(var(--flip-x, 0) * -100%) calc(var(--flip-y, 0) * -100%);
-  border-radius: 3px;
+  position: relative;
+  border-radius: 8px;
   background: var(--note);
   color: var(--note-ink);
-  box-shadow: 0 10px 24px rgb(0 0 0 / 24%), 0 1px 3px rgb(0 0 0 / 22%);
-  pointer-events: auto;
+  outline: 2px solid transparent;
+  outline-offset: 2px;
+  transition: outline-color 150ms ease-out;
 }
 .note.new { animation: enter 160ms cubic-bezier(0.16, 1, 0.3, 1); }
-.note:focus-within { outline: 2px solid #8a6a00; outline-offset: 2px; }
+.note.active, .note:focus-within { outline-color: var(--accent); }
 .note textarea {
   all: unset;
   box-sizing: border-box;
   display: block;
   width: 100%;
-  min-height: 42px;
-  padding: 10px 32px 10px 12px;
+  min-height: 40px;
+  padding: 10px 34px 4px 12px;
   overflow: hidden;
   color: var(--note-ink);
   font: 400 14px/1.42 var(--font);
@@ -408,9 +485,9 @@ svg {
   caret-color: var(--note-ink);
   cursor: text;
 }
-.note textarea::placeholder { color: rgb(43 36 6 / 68%); }
+.note textarea::placeholder { color: rgb(43 36 6 / 64%); }
 .note textarea::selection { background: rgb(43 36 6 / 18%); }
-.note button {
+.note .delete {
   position: absolute;
   top: 5px;
   right: 5px;
@@ -419,10 +496,82 @@ svg {
   color: #5d4f10;
   opacity: 0;
 }
-.note:hover button, .note:focus-within button, .note button:focus-visible { opacity: 1; }
-.note button:hover { background: rgb(43 36 6 / 10%); color: var(--note-ink); }
+.note:hover .delete, .note:focus-within .delete, .note .delete:focus-visible { opacity: 1; }
+.note .delete:hover { background: rgb(43 36 6 / 10%); color: var(--note-ink); }
 .note button:focus-visible { outline-color: #8a6a00; }
-.note svg { width: 14px; height: 14px; stroke-width: 2; }
+.note .delete svg { width: 14px; height: 14px; stroke-width: 2; }
+/* What the note is about; activating it brings that into view. */
+.note-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  padding: 0 8px 6px 12px;
+  color: rgb(43 36 6 / 74%);
+  font-size: 12px;
+  cursor: pointer;
+}
+.note-context { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.note-kind { display: grid; flex: none; place-items: center; width: 22px; height: 22px; color: #5d4f10; }
+.note-kind svg { width: 15px; height: 15px; stroke-width: 2; }
+/* A note without a target, or whose target is gone, is a numbered pin at its point. */
+.pin, .badge {
+  display: grid;
+  place-items: center;
+  min-width: 22px;
+  height: 22px;
+  padding: 0 6px;
+  border-radius: 11px 11px 11px 3px;
+  background: var(--note);
+  color: var(--note-ink);
+  font: 700 11px/1 var(--font);
+  font-variant-numeric: tabular-nums;
+}
+.badge { box-shadow: inset 0 0 0 1.5px rgb(43 36 6 / 38%); }
+.pin {
+  position: absolute;
+  width: auto;
+  translate: 0 -100%;
+  transform-origin: 0 100%;
+  box-shadow: 0 0 0 1.5px rgb(17 18 20 / 72%), 0 3px 8px rgb(0 0 0 / 30%);
+  pointer-events: auto;
+  transition: scale 150ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.pin:hover, .pin:active, .marks.active .pin { scale: 1.18; background: var(--note); color: var(--note-ink); }
+.pin:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+/* The tool group always shows which tool is on. */
+.tools {
+  display: flex;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: rgb(255 255 255 / 6%);
+}
+.tools button { width: 32px; height: 32px; }
+.tool-switch { display: none; width: 48px; grid-auto-flow: column; gap: 1px; }
+.tool-switch svg + svg { width: 12px; height: 12px; }
+.menu {
+  display: grid;
+  min-width: 232px;
+  padding: 4px;
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: 0 12px 32px rgb(0 0 0 / 38%), 0 2px 6px rgb(0 0 0 / 28%);
+  pointer-events: auto;
+  animation: rise 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.menu button {
+  display: flex;
+  justify-content: flex-start;
+  gap: 10px;
+  width: 100%;
+  height: 40px;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: var(--ink);
+}
+.menu button[aria-checked="true"] { color: var(--accent); }
+.menu kbd { margin-left: auto; color: var(--ink-muted); font: 500 12px/1 var(--font); }
 .helper {
   position: fixed;
   width: 1px;
@@ -431,9 +580,27 @@ svg {
   pointer-events: none;
 }
 @keyframes enter { from { opacity: 0; } }
+@keyframes slide { from { opacity: 0; translate: 16px 0; } }
+@keyframes rise { from { opacity: 0; translate: 0 12px; } }
 @media (hover: none) {
   .toolbar.idle:not(:hover):not(:focus-within) { opacity: 1; transform: none; }
-  .note button { opacity: 1; }
+  .note .delete { opacity: 1; }
+}
+/* Narrow screens: the panel is a sheet along the bottom, and the tools a menu. */
+@media (max-width: 640px) {
+  .panel {
+    top: auto;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: auto;
+    height: var(--sheet-height);
+    border-radius: 16px 16px 0 0;
+    animation-name: rise;
+  }
+  .ui.panel-open .chrome { right: 0; bottom: calc(var(--sheet-height) + 10px); }
+  .tools { display: none; }
+  .tool-switch { display: grid; }
 }
 @media (max-width: 440px) {
   button { width: 32px; height: 32px; }
@@ -454,8 +621,6 @@ svg {
     text: '<path d="M5.5 7V5h13v2"/><path d="M12 5v14"/><path d="M9.5 19h5"/>',
     element:
       '<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M4 16v3a1 1 0 0 0 1 1h3"/><path d="M13 13l7.5 2.5-3.2 1.3-1.3 3.2z"/>',
-    show: '<path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.75"/>',
-    hide: '<path d="M4 4l16 16"/><path d="M9.9 5.8A9.8 9.8 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-3 3.7M6.6 7.4A16.6 16.6 0 0 0 2.5 12s3.5 6.5 9.5 6.5c1.6 0 3-.4 4.3-1"/><path d="M10 10a2.75 2.75 0 0 0 3.9 3.9"/>',
     previous: '<path d="M15 6l-6 6 6 6"/>',
     next: '<path d="M9 6l6 6-6 6"/>',
     note: '<path d="M5 4h14a1 1 0 0 1 1 1v9l-6 6H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"/><path d="M14 20v-5a1 1 0 0 1 1-1h5"/><path d="M9.5 7.5v6M6.5 10.5h6"/>',
@@ -467,6 +632,10 @@ svg {
     exitFullscreen:
       '<path d="M9 4v4a1 1 0 0 1-1 1H4M20 9h-4a1 1 0 0 1-1-1V4M15 20v-4a1 1 0 0 1 1-1h4M4 15h4a1 1 0 0 1 1 1v4"/>',
     close: '<path d="M6 6l12 12M18 6L6 18"/>',
+    select:
+      '<path d="M5.2 4.3a.6.6 0 0 1 .8-.8l13.6 5.6a.6.6 0 0 1-.1 1.1l-5.4 1.4a1.8 1.8 0 0 0-1.3 1.3l-1.4 5.4a.6.6 0 0 1-1.1.1z"/>',
+    panel: '<rect x="3.5" y="4" width="17" height="16" rx="2"/><path d="M14.5 4v16"/>',
+    chevron: '<path d="M7 14.5l5-5 5 5"/>',
   };
 
   // Notes format and storage --------------------------------------------------
@@ -896,6 +1065,7 @@ svg {
       layout();
       measure();
       autosizeNotes();
+      followPage();
     });
   }
 
@@ -917,8 +1087,16 @@ svg {
       page.style.setProperty(property, "none", "important");
     }
     const box = page.getBoundingClientRect();
-    const viewportWidth = document.documentElement.clientWidth;
-    const viewportHeight = document.documentElement.clientHeight;
+    let viewportWidth = document.documentElement.clientWidth;
+    let viewportHeight = document.documentElement.clientHeight;
+    // The page fits into the space the notes panel leaves: beside it, or
+    // above it where it is a sheet along the bottom.
+    if (shell && !shell.panel.hidden) {
+      // Offsets ignore the panel's entering animation, which a box would include.
+      const panel = shell.panel;
+      if (panel.offsetLeft <= 1) viewportHeight = Math.max(0, panel.offsetTop);
+      else viewportWidth = Math.max(0, panel.offsetLeft);
+    }
     const margin = Math.round(
       Math.min(32, Math.max(8, Math.min(viewportWidth, viewportHeight) * 0.03)),
     );
@@ -1006,8 +1184,32 @@ svg {
     }
   }
 
-  /** One note's editor; `marks` are its target highlights, removed with it. */
-  function noteElement(pageId: string, note: ViewerNote, marks: HTMLElement): HTMLElement {
+  /** What a card says its note is about. */
+  function noteContext(note: ViewerNote, found: boolean): string {
+    const target = note.target;
+    if (target?.kind === "text") {
+      const quote = `“${snippet(target.quote)}”`;
+      return found ? quote : `Text not found: ${quote}`;
+    }
+    if (target?.kind === "element") {
+      const tag = target.selector.replace(/^.* > |:nth-child.*$/g, "");
+      const label = note.anchor ? `${tag} “${note.anchor}”` : tag;
+      return found ? label : `Element not found: ${label}`;
+    }
+    return note.anchor ? `Near “${note.anchor}”` : "On the page";
+  }
+
+  /**
+   * One note's card in the panel. `marks` hold its target highlights or pin
+   * on the page and are removed with it; `number` is its pin's number.
+   */
+  function noteCard(
+    pageId: string,
+    note: ViewerNote,
+    marks: HTMLElement,
+    found: boolean,
+    number: number | null,
+  ): HTMLElement {
     const element = document.createElement("div");
     element.className = "note";
     element.dataset.noteId = note.id;
@@ -1046,6 +1248,7 @@ svg {
         else notes.delete(pageId);
         element.remove();
         marks.remove();
+        refreshPanel();
         if (others.some((candidate) => candidate.id === note.id)) redrawPending = true;
       }
       if (redrawPending) {
@@ -1056,30 +1259,83 @@ svg {
 
     const remove = document.createElement("button");
     remove.type = "button";
+    remove.className = "delete";
     remove.title = "Delete note";
     remove.setAttribute("aria-label", "Delete note");
     remove.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${icons.close}</svg>`;
     // Keep focus in the note so its blur handler does not remove the button mid-click.
     remove.addEventListener("mousedown", (event) => event.preventDefault());
     remove.addEventListener("click", () => {
+      // Focus moves on to a neighbouring note rather than dropping to the page.
+      const cards = Array.from(shell?.panelList.querySelectorAll(".note") ?? []);
+      const at = cards.indexOf(element);
+      const neighbour = cards[at + 1] ?? cards[at - 1];
       removeNote(pageId, note);
       element.remove();
       marks.remove();
+      refreshPanel();
+      const editor = neighbour?.querySelector("textarea");
+      if (editor?.isConnected) editor.focus();
+      else if (shell) (shell.panel.hidden ? shell.visibilityButton : shell.panelClose).focus();
+    });
+
+    const foot = document.createElement("div");
+    foot.className = "note-foot";
+    const context = document.createElement("span");
+    context.className = "note-context";
+    context.textContent = noteContext(note, found);
+    context.title = context.textContent;
+    const kind = document.createElement("span");
+    kind.className = number === null ? "note-kind" : "note-kind badge";
+    if (number === null) {
+      const kindName = note.target?.kind ?? "note";
+      kind.title =
+        kindName === "element" ? "On an element" : kindName === "text" ? "On text" : "On the page";
+      kind.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${icons[kindName]}</svg>`;
+    } else {
+      kind.title = `Pin ${number}`;
+      kind.textContent = String(number);
+    }
+    foot.append(context, kind);
+    foot.addEventListener("click", () => {
+      reveal(marks);
+      textarea.focus();
     });
 
     // Hovering or editing a note brings out what it is about.
-    const emphasize = () =>
-      marks.classList.toggle(
-        "active",
-        element.matches(":hover") || element.contains(shell?.shadow.activeElement ?? null),
-      );
-    element.addEventListener("pointerenter", () => marks.classList.add("active"));
+    const emphasize = () => {
+      const on = element.matches(":hover") || element.contains(shell?.shadow.activeElement ?? null);
+      marks.classList.toggle("active", on);
+      element.classList.toggle("active", on);
+    };
+    element.addEventListener("pointerenter", emphasize);
     element.addEventListener("pointerleave", emphasize);
-    element.addEventListener("focusin", () => marks.classList.add("active"));
+    element.addEventListener("focusin", () => {
+      emphasize();
+      reveal(marks);
+    });
     element.addEventListener("focusout", () => window.setTimeout(emphasize));
 
-    element.append(textarea, remove);
+    element.append(textarea, remove, foot);
     return element;
+  }
+
+  /** Scrolls the document so a note's mark or pin is in view, when it is not. */
+  function reveal(marks: HTMLElement): void {
+    if (presentation || !marks.isConnected) return;
+    const shape = marks.firstElementChild?.getBoundingClientRect();
+    if (!shape) return;
+    const panel = shell && !shell.panel.hidden ? shell.panel : null;
+    const bottom = panel && panel.offsetLeft <= 1 ? panel.offsetTop : window.innerHeight;
+    if (shape.top >= 0 && shape.bottom <= bottom) return;
+    window.scrollBy({
+      top: shape.top + shape.height / 2 - bottom / 2,
+      behavior: reducedMotion() ? "auto" : "smooth",
+    });
+  }
+
+  function reducedMotion(): boolean {
+    return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
   }
 
   /**
@@ -1094,50 +1350,135 @@ svg {
     return own === "" || own === anchor ? element : null;
   }
 
-  /** Draws every shown note with its target, then focuses `focusId`'s editor. */
+  /**
+   * The page groups the panel lists: the presented page, or every page with
+   * notes in document order, then page IDs the document no longer has.
+   */
+  function panelGroups(): Array<{ pageId: string; number: number | null }> {
+    if (presentation) {
+      const page = presentation.pages[presentation.index];
+      return page ? [{ pageId: pageIdOf(page), number: presentation.index + 1 }] : [];
+    }
+    const order = documentPageIds();
+    const groups: Array<{ pageId: string; number: number | null }> = [];
+    const seen = new Set<string>();
+    order.forEach((pageId, index) => {
+      if (seen.has(pageId)) return;
+      seen.add(pageId);
+      if ((notes.get(pageId) ?? []).length > 0) groups.push({ pageId, number: index + 1 });
+    });
+    for (const [pageId, list] of notes) {
+      if (!seen.has(pageId) && list.length > 0) groups.push({ pageId, number: null });
+    }
+    return groups;
+  }
+
+  /** Shows or hides the panel; true when that changed. */
+  function applyPanel(): boolean {
+    if (!shell) return false;
+    if (panelChoice === null) {
+      notesHidden = !Array.from(notes.values()).some((list) => list.length > 0);
+      updateChrome();
+    }
+    const changed = shell.panel.hidden !== notesHidden;
+    shell.panel.hidden = notesHidden;
+    shell.ui.classList.toggle("panel-open", !notesHidden);
+    return changed;
+  }
+
+  /**
+   * Draws the panel and, over the shown pages, each note's target or pin, then
+   * focuses `focusId`'s editor.
+   */
   function renderNotes(focusId?: string): void {
     if (!shell) return;
-    shell.layers.replaceChildren();
+    const ui = shell;
+    ui.layers.replaceChildren();
+    ui.panelList.replaceChildren();
     pageLayers.clear();
     placed = [];
+    followedPage = null;
+    // The presented page refits into the space the panel leaves.
+    if (applyPanel()) layout();
     if (notesHidden) return;
-    for (const page of shownPages()) {
-      const pageId = pageIdOf(page);
-      const list = notes.get(pageId) ?? [];
-      if (list.length === 0) continue;
-      const layer = document.createElement("div");
-      layer.className = "page-layer";
-      pageLayers.set(page, layer);
-      shell.layers.append(layer);
-      const text = list.some((note) => note.target?.kind === "text") ? format.pageText(page) : null;
-      const box = page.getBoundingClientRect();
+    const shown = new Map(shownPages().map((page) => [pageIdOf(page), page]));
+    for (const group of panelGroups()) {
+      const page = shown.get(group.pageId) ?? null;
+      const list = [...(notes.get(group.pageId) ?? [])].sort((a, b) => a.y - b.y || a.x - b.x);
+      const section = document.createElement("section");
+      section.className = "group";
+      section.dataset.pageId = group.pageId;
+      const head = document.createElement("div");
+      head.className = "group-head";
+      const title = document.createElement("span");
+      title.textContent = group.number === null ? "Unmatched page" : `Page ${group.number}`;
+      const id = document.createElement("span");
+      id.textContent = group.pageId;
+      head.append(title, id);
+      const cards = document.createElement("div");
+      cards.className = "group-notes";
+      section.append(head, cards);
+      section.setAttribute("aria-label", `${title.textContent}, ${group.pageId}`);
+      ui.panelList.append(section);
+
+      let layer: HTMLElement | null = null;
+      if (page && list.length > 0) {
+        layer = document.createElement("div");
+        layer.className = "page-layer";
+        pageLayers.set(page, layer);
+        ui.layers.append(layer);
+      }
+      const text =
+        page && list.some((note) => note.target?.kind === "text") ? format.pageText(page) : null;
+      const box = page?.getBoundingClientRect();
+      let pins = 0;
       for (const note of list) {
-        const marks = document.createElement("div");
-        marks.className = "marks";
-        const element = noteElement(pageId, note, marks);
-        layer.append(marks, element);
         const target = note.target;
         // Equal matches of a quote are told apart by the note's saved point.
         const distance = (range: Range) => {
           const end = range.getBoundingClientRect();
+          if (!box) return 0;
           return Math.hypot(
             (end.right - box.left) / box.width - note.x,
             (end.bottom - box.top) / box.height - note.y,
           );
         };
-        placed.push({
-          note,
-          page,
-          element,
-          marks,
-          range: target?.kind === "text" && text ? format.findQuote(text, target, distance) : null,
-          target:
-            target?.kind === "element" ? sameElement(page, target.selector, note.anchor) : null,
-        });
+        const range =
+          page && target?.kind === "text" && text ? format.findQuote(text, target, distance) : null;
+        const element =
+          page && target?.kind === "element"
+            ? sameElement(page, target.selector, note.anchor)
+            : null;
+        const marks = document.createElement("div");
+        marks.className = "marks";
+        layer?.append(marks);
+        // A note without a target, or whose target is gone, is pinned at its point.
+        const found = range !== null || element !== null;
+        // Notes of a page the document no longer has get no pin, so no number.
+        const number = found || !page ? null : (pins += 1);
+        let pin: HTMLElement | null = null;
+        if (layer && !found) {
+          pin = document.createElement("button");
+          pin.className = "pin";
+          pin.textContent = String(number);
+          pin.title = `Note ${number}`;
+          pin.setAttribute("aria-label", `Go to note ${number} on this page`);
+          marks.append(pin);
+        }
+        const card = noteCard(group.pageId, note, marks, found, number);
+        if (pin) {
+          pin.addEventListener("click", () => card.querySelector("textarea")?.focus());
+          pin.addEventListener("pointerenter", () => card.classList.add("active"));
+          pin.addEventListener("pointerleave", () => card.classList.remove("active"));
+        }
+        cards.append(card);
+        placed.push({ note, page, element: card, marks, pin, range, target: element });
       }
     }
+    refreshPanel();
     measure();
     autosizeNotes();
+    followPage();
     const created = placed.find((item) => item.note.id === focusId)?.element;
     if (created) {
       // Only a new note enters with motion, so redraws do not flicker.
@@ -1146,10 +1487,86 @@ svg {
     }
   }
 
+  /** Updates the count and empty state after cards were added or removed. */
+  function refreshPanel(): void {
+    if (!shell) return;
+    const ui = shell;
+    for (const group of ui.panelList.querySelectorAll(".group")) {
+      if (!group.querySelector(".note") && !presentation) group.remove();
+    }
+    // Pins count 1, 2, 3 on each page, also after a deletion.
+    placed = placed.filter((item) => item.element.isConnected);
+    const counts = new Map<HTMLElement, number>();
+    for (const item of placed) {
+      if (!item.pin || !item.page) continue;
+      const number = (counts.get(item.page) ?? 0) + 1;
+      counts.set(item.page, number);
+      item.pin.textContent = String(number);
+      item.pin.title = `Note ${number}`;
+      item.pin.setAttribute("aria-label", `Go to note ${number} on this page`);
+      const badge = item.element.querySelector<HTMLElement>(".badge");
+      if (badge) {
+        badge.textContent = String(number);
+        badge.title = `Pin ${number}`;
+      }
+    }
+    // A panel the reader did not open goes away with the last note.
+    if (panelChoice === null && !Array.from(notes.values()).some((list) => list.length > 0)) {
+      if (applyPanel()) layout();
+      return;
+    }
+    const count = ui.panelList.querySelectorAll(".note").length;
+    ui.panelCount.textContent = String(count);
+    ui.panelList.querySelector(".empty")?.remove();
+    if (count > 0) return;
+    const empty = document.createElement("p");
+    empty.className = "empty";
+    const title = document.createElement("strong");
+    title.textContent = presentation ? "No notes on this page" : "No notes yet";
+    empty.append(
+      title,
+      "Press N to add one, T to attach one to text, or E to attach one to an element.",
+    );
+    ui.panelList.append(empty);
+  }
+
+  /** In document mode the panel follows the page in view, unless the reader is in it. */
+  function followPage(): void {
+    if (!shell || presentation || notesHidden) return;
+    const page = currentPage();
+    const pageId = page ? pageIdOf(page) : null;
+    if (pageId === followedPage) return;
+    followedPage = pageId;
+    const list = shell.panelList;
+    let current: HTMLElement | null = null;
+    for (const group of list.querySelectorAll<HTMLElement>(".group")) {
+      const on = group.dataset.pageId === pageId;
+      group.classList.toggle("current", on);
+      if (on) current = group;
+    }
+    if (
+      !current ||
+      shell.panel.matches(":hover") ||
+      shell.panel.contains(shell.shadow.activeElement)
+    ) {
+      return;
+    }
+    list.scrollTo({ top: current.offsetTop, behavior: reducedMotion() ? "auto" : "smooth" });
+  }
+
+  function scheduleFollow(): void {
+    if (!shell || shell.panelFrame !== undefined) return;
+    shell.panelFrame = window.requestAnimationFrame(() => {
+      if (!shell) return;
+      shell.panelFrame = undefined;
+      followPage();
+    });
+  }
+
   /**
-   * Places layers over their pages and notes at their targets. Targets are
-   * measured from client rectangles relative to the page box, so the same
-   * fractions hold in the document and on the scaled presented page.
+   * Places layers over their pages, and marks and pins at their targets.
+   * Targets are measured from client rectangles relative to the page box, so
+   * the same fractions hold in the document and on the scaled presented page.
    */
   function measure(): void {
     if (!shell) return;
@@ -1179,11 +1596,15 @@ svg {
     }
     const percent = (value: number) => `${value * 100}%`;
     placed.forEach((item, index) => {
-      const box = boxes.get(item.page);
-      const shown = shapes[index] ?? [];
+      const box = item.page ? boxes.get(item.page) : undefined;
       if (!box || box.width === 0 || box.height === 0) return;
+      if (item.pin) {
+        item.pin.style.left = percent(Math.min(1, Math.max(0, item.note.x)));
+        item.pin.style.top = percent(Math.min(1, Math.max(0, item.note.y)));
+        return;
+      }
       item.marks.replaceChildren(
-        ...shown.map((rect) => {
+        ...(shapes[index] ?? []).map((rect) => {
           const mark = document.createElement("div");
           mark.className = item.range ? "mark" : "outline";
           Object.assign(mark.style, {
@@ -1195,21 +1616,6 @@ svg {
           return mark;
         }),
       );
-      // After the end of the text, or at an element's top-right corner; the
-      // saved point when the target is gone.
-      let x = item.note.x;
-      let y = item.note.y;
-      const end = item.range ? shown[shown.length - 1] : shown[0];
-      if (end) {
-        x = (end.right - box.left) / box.width;
-        y = ((item.range ? end.bottom : end.top) - box.top) / box.height;
-      }
-      x = Math.min(1, Math.max(0, x));
-      y = Math.min(1, Math.max(0, y));
-      item.element.style.left = percent(x);
-      item.element.style.top = percent(y);
-      item.element.style.setProperty("--flip-x", x > 0.72 ? "1" : "0");
-      item.element.style.setProperty("--flip-y", y > 0.82 ? "1" : "0");
     });
     showPick();
   }
@@ -1236,8 +1642,10 @@ svg {
     const list = notes.get(pageId) ?? [];
     list.push(note);
     notes.set(pageId, list);
+    // A new note shows the panel even after the reader hid it.
     if (notesHidden) {
       notesHidden = false;
+      panelChoice = true;
       updateChrome();
     }
     renderNotes(note.id);
@@ -1349,7 +1757,10 @@ svg {
     updateChrome();
     if (tool === "text") showToast("Select text on a page to attach a note. Esc stops.", 3200);
     if (tool === "element") {
-      showToast("Click an element to attach a note. Shift+↑ picks its parent. Esc stops.", 3600);
+      showToast(
+        "Click an element to attach a note. Shift+scroll or Shift+↑ picks a larger one. Esc stops.",
+        3600,
+      );
     }
   }
 
@@ -1358,10 +1769,32 @@ svg {
   }
 
   function toggleNotes(): void {
+    // Focus in the panel being hidden moves to the button that brings it back.
+    if (!notesHidden && shell?.panel.contains(shell.shadow.activeElement)) {
+      shell.visibilityButton.focus();
+    }
     notesHidden = !notesHidden;
+    panelChoice = !notesHidden;
     updateChrome();
     renderNotes();
-    showToast(notesHidden ? "Notes hidden. Press H to show them." : "Notes shown.");
+    if (notesHidden) showToast("Notes hidden. Press H to show them.");
+  }
+
+  /**
+   * The next or previous page: presented, or in document mode scrolled to its
+   * top. Going back from inside a page goes to that page's top first.
+   */
+  function turnPage(delta: 1 | -1): void {
+    if (presentation) {
+      go(delta);
+      return;
+    }
+    const pages = shownPages();
+    if (pages.length === 0) return;
+    const current = mostVisibleIndex(pages);
+    const inside = (pages[current]?.getBoundingClientRect().top ?? 0) < -8;
+    const index = delta > 0 ? current + 1 : inside ? current : current - 1;
+    pages[index]?.scrollIntoView({ block: "start", behavior: reducedMotion() ? "auto" : "smooth" });
   }
 
   /** The element the element tool means at a point, on a page that is shown. */
@@ -1703,15 +2136,22 @@ svg {
     element.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>`;
   }
 
+  const toolNames = { select: "Select", text: "Note on text", element: "Note on element" };
+
   function updateChrome(): void {
     if (!shell) return;
-    shell.textButton.setAttribute("aria-pressed", String(tool === "text"));
-    shell.elementButton.setAttribute("aria-pressed", String(tool === "element"));
-    setIcon(
-      shell.visibilityButton,
-      notesHidden ? "Show notes (H)" : "Hide notes (H)",
-      notesHidden ? icons.show : icons.hide,
-    );
+    const current = tool ?? "select";
+    for (const [name, control] of Object.entries(shell.toolButtons)) {
+      control.setAttribute("aria-pressed", String(name === current));
+    }
+    for (const item of shell.menu.querySelectorAll<HTMLElement>("[data-tool]")) {
+      item.setAttribute("aria-checked", String(item.dataset.tool === current));
+    }
+    shell.toolSwitch.title = `Tool: ${toolNames[current]}`;
+    shell.toolSwitch.setAttribute("aria-label", `Tool: ${toolNames[current]}`);
+    shell.toolSwitch.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${icons[current]}</svg><svg viewBox="0 0 24 24" aria-hidden="true">${icons.chevron}</svg>`;
+    setIcon(shell.visibilityButton, "Notes panel (H)", icons.panel);
+    shell.visibilityButton.setAttribute("aria-pressed", String(!notesHidden));
     if (!presentation) return;
     const total = presentation.pages.length;
     presentation.counter.textContent = `${presentation.index + 1} / ${total}`;
@@ -1730,7 +2170,8 @@ svg {
   function renderToolbar(): void {
     if (!shell) return;
     const ui = shell;
-    const notesGroup = [ui.noteButton, ui.textButton, ui.elementButton, ui.visibilityButton];
+    closeMenu(false);
+    const notesGroup = [ui.tools, ui.toolSwitch, ui.noteButton];
     if (presentation) {
       ui.toolbar.setAttribute("aria-label", "Presentation");
       ui.toolbar.replaceChildren(
@@ -1742,6 +2183,7 @@ svg {
         separator(),
         ...ui.exportButtons,
         separator(),
+        ui.visibilityButton,
         presentation.fullscreenButton,
         presentation.exitButton,
       );
@@ -1753,9 +2195,70 @@ svg {
         ...notesGroup,
         separator(),
         ...ui.exportButtons,
+        separator(),
+        ui.visibilityButton,
       );
     }
     updateChrome();
+  }
+
+  /** Opens the tool menu that stands in for the tool group on narrow screens. */
+  function openMenu(): void {
+    if (!shell) return;
+    shell.menu.hidden = false;
+    shell.toolSwitch.setAttribute("aria-expanded", "true");
+    const items = Array.from(shell.menu.querySelectorAll<HTMLElement>("[data-tool]"));
+    (items.find((item) => item.getAttribute("aria-checked") === "true") ?? items[0])?.focus();
+  }
+
+  function closeMenu(refocus: boolean): void {
+    if (!shell || shell.menu.hidden) return;
+    shell.menu.hidden = true;
+    shell.toolSwitch.setAttribute("aria-expanded", "false");
+    if (refocus) shell.toolSwitch.focus();
+  }
+
+  function buildMenu(menu: HTMLElement): void {
+    menu.className = "menu";
+    menu.hidden = true;
+    menu.setAttribute("role", "menu");
+    menu.setAttribute("aria-label", "Tool");
+    for (const [name, key] of [
+      ["select", "V"],
+      ["text", "T"],
+      ["element", "E"],
+    ] as const) {
+      const item = document.createElement("button");
+      item.type = "button";
+      item.dataset.tool = name;
+      item.setAttribute("role", "menuitemradio");
+      item.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${icons[name]}</svg><span></span><kbd></kbd>`;
+      item.querySelector("span")!.textContent = toolNames[name];
+      item.querySelector("kbd")!.textContent = key;
+      item.addEventListener("click", () => {
+        setTool(name === "select" ? null : name);
+        closeMenu(true);
+      });
+      menu.append(item);
+    }
+    menu.addEventListener("keydown", (event) => {
+      const items = Array.from(menu.querySelectorAll<HTMLElement>("[data-tool]"));
+      const at = items.indexOf(event.composedPath()[0] as HTMLElement);
+      const step = event.key === "ArrowDown" ? 1 : event.key === "ArrowUp" ? -1 : 0;
+      if (event.key === "Home" || event.key === "End") {
+        event.preventDefault();
+        event.stopPropagation();
+        items[event.key === "Home" ? 0 : items.length - 1]?.focus();
+      } else if (step !== 0) {
+        event.preventDefault();
+        event.stopPropagation();
+        items[(at + step + items.length) % items.length]?.focus();
+      } else if (event.key === "Escape" || event.key === "Tab") {
+        if (event.key === "Escape") event.preventDefault();
+        event.stopPropagation();
+        closeMenu(event.key === "Escape");
+      }
+    });
   }
 
   function button(label: string, icon: string, action: () => void): HTMLButtonElement {
@@ -1808,8 +2311,26 @@ svg {
     const toolbar = document.createElement("div");
     toolbar.className = "toolbar";
     toolbar.setAttribute("role", "toolbar");
-    chrome.append(toast, toolbar);
-    ui.append(layers, picker, hoverBox, chrome);
+    const menu = document.createElement("div");
+    buildMenu(menu);
+    chrome.append(toast, menu, toolbar);
+
+    const panel = document.createElement("aside");
+    panel.className = "panel";
+    panel.setAttribute("aria-label", "Notes");
+    const panelHead = document.createElement("div");
+    panelHead.className = "panel-head";
+    const panelTitle = document.createElement("span");
+    panelTitle.className = "panel-title";
+    panelTitle.textContent = "Notes";
+    const panelCount = document.createElement("span");
+    panelCount.className = "panel-count";
+    const panelClose = button("Close notes (H)", icons.close, toggleNotes);
+    panelHead.append(panelTitle, panelCount, panelClose);
+    const panelList = document.createElement("div");
+    panelList.className = "panel-list";
+    panel.append(panelHead, panelList);
+    ui.append(layers, picker, hoverBox, panel, chrome);
     shadow.append(style, ui);
     // After <body>, not in it: a new last child of <body> would change which
     // report elements match selectors such as `main:last-child`.
@@ -1825,11 +2346,24 @@ svg {
       hoverLabel,
       toolbar,
       toast,
+      panel,
+      panelList,
+      panelCount,
+      panelClose,
+      menu,
       presentButton: button("Present (P)", icons.present, () => activate(null, true)),
       noteButton: button("Add note (N)", icons.note, () => addNote()),
-      textButton: button("Note on text (T)", icons.text, () => toggleTool("text")),
-      elementButton: button("Note on element (E)", icons.element, () => toggleTool("element")),
-      visibilityButton: button("Hide notes (H)", icons.hide, toggleNotes),
+      tools: document.createElement("div"),
+      toolButtons: {
+        select: button("Select (V)", icons.select, () => setTool(null)),
+        text: button("Note on text (T)", icons.text, () => setTool("text")),
+        element: button("Note on element (E)", icons.element, () => setTool("element")),
+      },
+      toolSwitch: button("Tool", icons.select, () => {
+        if (shell?.menu.hidden) openMenu();
+        else closeMenu(true);
+      }),
+      visibilityButton: button("Notes panel (H)", icons.panel, toggleNotes),
       exportButtons: [
         button("Copy notes (C)", icons.copy, copyNotes),
         button("Download notes (D)", icons.download, downloadNotes),
@@ -1840,9 +2374,21 @@ svg {
       idleTimer: undefined,
       toastTimer: undefined,
       frame: undefined,
+      panelFrame: undefined,
     };
+    shell.tools.className = "tools";
+    shell.tools.setAttribute("role", "group");
+    shell.tools.setAttribute("aria-label", "Tool");
+    shell.tools.append(...Object.values(shell.toolButtons));
+    shell.toolSwitch.className = "tool-switch";
+    shell.toolSwitch.setAttribute("aria-haspopup", "menu");
+    shell.toolSwitch.setAttribute("aria-expanded", "false");
 
-    window.addEventListener("resize", scheduleFrame);
+    window.addEventListener("resize", () => {
+      // Its button may be hidden at the new width.
+      closeMenu(false);
+      scheduleFrame();
+    });
     // Capture also sees scrolling inside report elements, which moves targets.
     document.addEventListener(
       "scroll",
@@ -1854,9 +2400,14 @@ svg {
           picked = pickAt(pointer.x, pointer.y);
         }
         // Layers scroll with the document, so window scrolling moves only the
-        // fixed hover box; scrolling inside report elements moves targets.
-        if (!presentation && event.target === document) showPick();
-        else scheduleFrame();
+        // fixed hover box and the page the panel follows; scrolling inside
+        // report elements moves targets.
+        if (!presentation && event.target === document) {
+          showPick();
+          scheduleFollow();
+        } else if (!(event.target instanceof Node && shell?.shadow.contains(event.target))) {
+          scheduleFrame();
+        }
       },
       { capture: true, passive: true },
     );
@@ -1874,6 +2425,11 @@ svg {
     });
     document.addEventListener("pointermove", wake);
     document.addEventListener("pointerdown", wake);
+    document.addEventListener("pointerdown", (event) => {
+      const path = event.composedPath();
+      if (!path.includes(menu) && !path.includes(shell?.toolSwitch as EventTarget))
+        closeMenu(false);
+    });
     // The text tool attaches a note once the reader lets go of a selection.
     document.addEventListener("pointerup", (event) => {
       if (tool !== "text" || event.composedPath().includes(host)) return;
@@ -1902,6 +2458,25 @@ svg {
       walkedFrom = null;
       showPick();
     });
+    // Shift+wheel walks to a larger or smaller element, like Shift+Up and
+    // Shift+Down; the plain wheel keeps scrolling. Wheel steps add up, so a
+    // touchpad's many small deltas walk one element per notch's worth.
+    let wheelTotal = 0;
+    picker.addEventListener(
+      "wheel",
+      (event) => {
+        if (!event.shiftKey || !picked) return;
+        event.preventDefault();
+        // Some systems turn a vertical wheel with Shift into a horizontal one.
+        const raw = Math.abs(event.deltaY) >= Math.abs(event.deltaX) ? event.deltaY : event.deltaX;
+        const delta = event.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? raw : raw * 40;
+        wheelTotal = Math.sign(delta) === Math.sign(wheelTotal) ? wheelTotal + delta : delta;
+        if (Math.abs(wheelTotal) < 40) return;
+        movePick(wheelTotal < 0 ? "parent" : "child");
+        wheelTotal = 0;
+      },
+      { passive: false },
+    );
     picker.addEventListener("click", (event) => {
       // What the label names, including a parent or child picked with the keys.
       const target = picked ?? pickAt(event.clientX, event.clientY);
@@ -2057,7 +2632,7 @@ svg {
     wake();
     if (!hintShown) {
       hintShown = true;
-      showToast("Arrow keys move between pages. N, T, or E adds a note. Esc exits.", 3200);
+      showToast("J and K or the arrow keys turn pages. N, T, or E adds a note. Esc exits.", 3200);
     }
   }
 
@@ -2085,7 +2660,8 @@ svg {
     const page = presentation.pages[presentation.index];
     if (!page || target === shell.host || page.contains(target)) return;
     const pageControls = focusables(page);
-    const toolbarControls = focusables(shell.toolbar);
+    // The viewer's own controls in their order: pins, panel, menu, toolbar.
+    const toolbarControls = focusables(shell.ui);
     const ring = [...pageControls, ...toolbarControls];
     const beforePage = Boolean(
       target.compareDocumentPosition(page) & Node.DOCUMENT_POSITION_FOLLOWING,
@@ -2223,8 +2799,11 @@ svg {
 
     const actions: Record<string, () => void> = {
       n: () => addNote(),
+      v: () => setTool(null),
       t: () => toggleTool("text"),
       e: () => toggleTool("element"),
+      j: () => turnPage(1),
+      k: () => turnPage(-1),
       h: toggleNotes,
       c: copyNotes,
       d: downloadNotes,

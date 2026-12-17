@@ -179,17 +179,19 @@ present, or open the file with `#present` or `#present=<page-id>` appended to
 the URL. Presentation mode shows one page at a time, scaled to the window, and
 keeps the page in the URL so a reload returns to it.
 
-| Key    | Action                                                             |
-| ------ | ------------------------------------------------------------------ |
-| `P`    | Present, starting at the visible page                              |
-| `N`    | Add a note on the selected text, or mid-page                       |
-| `T`    | Text tool: select text to attach a note to it                      |
-| `E`    | Element tool: click a report element to note it                    |
-| `H`    | Hide or show notes                                                 |
-| `C`    | Copy all notes as text                                             |
-| `D`    | Download all notes as JSON                                         |
-| Ctrl+S | Save all notes in the HTML file                                    |
-| Esc    | Finish editing a note, then leave the tool, then exit presentation |
+| Key      | Action                                                             |
+| -------- | ------------------------------------------------------------------ |
+| `P`      | Present, starting at the visible page                              |
+| `N`      | Add a note on the selected text, or mid-page                       |
+| `V`      | Select: put the note tools away                                    |
+| `T`      | Text tool: select text to attach a note to it                      |
+| `E`      | Element tool: click a report element to note it                    |
+| `J`, `K` | Next, previous page                                                |
+| `H`      | Hide or show the notes panel                                       |
+| `C`      | Copy all notes as text                                             |
+| `D`      | Download all notes as JSON                                         |
+| Ctrl+S   | Save all notes in the HTML file                                    |
+| Esc      | Finish editing a note, then leave the tool, then exit presentation |
 
 While presenting:
 
@@ -201,18 +203,28 @@ While presenting:
 | `F`                           | Toggle full screen       |
 | Double-click the page         | Add a note at that point |
 
-The toolbar offers the same actions. With the text tool on, drag over report
-text within one page and let go: the text is highlighted and a note opens
-beside it. With the element tool on, the element under the pointer is outlined
-and named; Shift+Up and Shift+Down move to its parent or first child, and a
-click or Enter attaches a note. Report links do not react while the element
-tool is on. Click a note to edit it, and use its delete button or clear its
-text to remove it. Notes cannot be moved: delete and place again. While a note
-is being edited, keys type into it instead of navigating.
+The toolbar offers the same actions; Select, Text, and Element form one group
+that shows which tool is on, and on narrow screens one button with a menu.
+With the text tool on, drag over report text within one page and let go: the
+text is highlighted and a note opens. With the element tool on, the element
+under the pointer is outlined and named; Shift+Up and Shift+Down, or Shift
+with the mouse wheel, move to its parent or first child, and a click or Enter
+attaches a note. Report links do not react while the element tool is on.
 
-A note on text or an element is drawn at that text or element, also after a
-rebuild that keeps it; if it is gone, the note stays where it was without a
-highlight. Each note records a short snippet of the report text it is on, so
+Notes are listed in a panel on the right, by page; on narrow screens it is a
+sheet along the bottom. While presenting, the panel lists the current page and
+the page fits beside it; in the scrolling document it lists every page and
+follows the one in view. On the page, a note on text highlights it, a note on
+an element outlines it, and any other note is a numbered pin; the icon or
+number at a card's corner says which. Hover a card to light up what it is
+about, click its footer to scroll there, and click a pin to edit its note.
+Delete a note with its card's delete button or by clearing its text. Notes
+cannot be moved: delete and place again. While a note is being edited, keys
+type into it instead of navigating. The panel opens by itself when there are
+notes; `H` hides or shows it with every mark and pin.
+
+A note on text or an element is marked there, also after a rebuild that keeps
+it; if it is gone, the note becomes a pin where it was. Each note records a short snippet of the report text it is on, so
 a copied note such as `- on "Net revenue": check against plan` says what it
 refers to. Copy lists notes by page in document order, headed by page number and ID.
 Download saves the same notes in the JSON format defined by the

@@ -191,6 +191,7 @@ function drawn(page: Page) {
     return {
       marks: boxes(".mark"),
       outlines: boxes(".outline"),
+      pins: boxes(".pin"),
       notes: boxes(".note"),
       texts: Array.from(
         shadow.querySelectorAll<HTMLTextAreaElement>(".note textarea"),
@@ -246,14 +247,14 @@ test("the text tool attaches a note to a selection that follows it into presenta
 
     const check = async () => {
       const text = await textBox(page, '[data-unslide-page="summary"] p', "revenue grew");
-      const { marks, notes, texts } = await drawn(page);
+      const { marks, pins, texts } = await drawn(page);
+      // The note is in the panel; on the page only its text is marked.
       assert.deepEqual(texts, ["Which regions?"]);
       assert.equal(marks.length, 1);
+      assert.equal(pins.length, 0);
       near(marks[0]!.left, text.left);
       near(marks[0]!.right, text.right);
       near(marks[0]!.top, text.top);
-      near(notes[0]!.left, text.right, 2);
-      near(notes[0]!.top, text.bottom, 2);
     };
     await check();
 
@@ -332,8 +333,9 @@ test("the element tool detects, walks, and attaches to report elements", async (
     const row = await elementBox(page, ".cards");
     const { outlines } = await drawn(page);
     assert.equal(outlines.length, 3);
+    // Drawn in reading order: heading, card, row.
     for (const [outline, box] of [
-      [outlines[0]!, card],
+      [outlines[1]!, card],
       [outlines[2]!, row],
     ] as const) {
       // The outline sits 4 px outside the element.
@@ -453,12 +455,15 @@ test("a note whose target is gone stays at its saved point and exports its targe
     });
     await wake(page);
     const summary = await elementBox(page, '[data-unslide-page="summary"]');
-    const { marks, outlines, notes } = await drawn(page);
+    const { marks, outlines, pins, notes } = await drawn(page);
     assert.equal(outlines.length, 0);
     assert.equal(marks.length, 1, "only the quote still in the page is marked");
-    for (const box of notes.slice(0, 3)) {
+    assert.equal(notes.length, 4, "every note is in the panel");
+    // The others are numbered pins whose corner is at the saved point.
+    assert.equal(pins.length, 3);
+    for (const box of pins) {
       near(box.left, summary.left + (summary.right - summary.left) * 0.25);
-      near(box.top, summary.top + (summary.bottom - summary.top) * 0.5);
+      near(box.bottom, summary.top + (summary.bottom - summary.top) * 0.5);
     }
     // "grew" appears twice on the page; the saved context picks the second.
     const first = await textBox(page, '[data-unslide-page="summary"] p', "Costs grew");
@@ -521,6 +526,149 @@ test("equal quote matches go to the saved point, and a replaced element is not o
     near(marks[0]!.right, first.right);
     near(marks[1]!.right, second.right);
     assert.equal(outlines.length, 1, "only the unchanged heading is outlined");
+    assert.deepEqual(problems, []);
+  });
+});
+
+test("the panel lists notes and pins point notes; V, J, K, H, and Shift+wheel work", async () => {
+  await scenario(async (browser, path) => {
+    const { page, problems } = await open(browser, path);
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await wake(page);
+    const panelShown = () =>
+      page.evaluate(
+        () =>
+          !document
+            .querySelector("unslide-viewer")!
+            .shadowRoot!.querySelector<HTMLElement>(".panel")!.hidden,
+      );
+    // Nothing to list yet, so the panel waits.
+    assert.equal(await panelShown(), false);
+    assert.equal(await pressed(page, /^Notes panel/), "false");
+
+    // A note without a target is a numbered pin, with the same number in its card.
+    await page.keyboard.press("n");
+    await page.keyboard.insertText("Whole page");
+    await page.keyboard.press("Escape");
+    assert.equal(await panelShown(), true);
+    const { pins, notes } = await drawn(page);
+    assert.equal(pins.length, 1);
+    assert.equal(notes.length, 1);
+    assert.equal(await page.locator("unslide-viewer .note .badge").textContent(), "1");
+    await page.locator("unslide-viewer .pin").click();
+    assert.equal(
+      await page.evaluate(
+        () =>
+          (
+            document.querySelector("unslide-viewer")!.shadowRoot!
+              .activeElement as HTMLTextAreaElement
+          ).value,
+      ),
+      "Whole page",
+    );
+    await page.keyboard.press("Escape");
+
+    // Pins renumber after a deletion, and focus moves to the next card.
+    await page.keyboard.press("n");
+    await page.keyboard.insertText("Second");
+    await page.keyboard.press("Escape");
+    assert.deepEqual(await page.locator("unslide-viewer .pin").allTextContents(), ["1", "2"]);
+    await page.locator("unslide-viewer .note").first().hover();
+    await page
+      .locator("unslide-viewer .note")
+      .first()
+      .getByRole("button", { name: "Delete note" })
+      .click();
+    assert.deepEqual(await page.locator("unslide-viewer .pin").allTextContents(), ["1"]);
+    assert.equal(await page.locator("unslide-viewer .note .badge").textContent(), "1");
+    await page.keyboard.press("Escape");
+
+    // H hides the panel with every pin, and shows them again.
+    await page.keyboard.press("h");
+    assert.equal(await panelShown(), false);
+    assert.equal((await drawn(page)).pins.length, 0);
+    await page.keyboard.press("h");
+    assert.equal(await panelShown(), true);
+    assert.equal((await drawn(page)).pins.length, 1);
+
+    // Shift+wheel walks like Shift+Up and Shift+Down; V puts the tool away.
+    await page.keyboard.press("e");
+    const label = await textBox(page, ".card span", "Gross margin");
+    await page.mouse.move(label.left + 5, label.top + 4);
+    await page.mouse.move(label.left + 4, label.top + 4);
+    assert.equal(await hoverLabel(page), "<div.card>");
+    await page.keyboard.down("Shift");
+    await page.mouse.wheel(0, -100);
+    await page.waitForFunction(
+      () =>
+        document.querySelector("unslide-viewer")!.shadowRoot!.querySelector(".hover-label")!
+          .textContent === "<div.cards>",
+    );
+    await page.mouse.wheel(0, 100);
+    await page.waitForFunction(
+      () =>
+        document.querySelector("unslide-viewer")!.shadowRoot!.querySelector(".hover-label")!
+          .textContent === "<div.card>",
+    );
+    await page.keyboard.up("Shift");
+    await page.keyboard.press("v");
+    assert.equal(await pressed(page, /^Select/), "true");
+    assert.equal(await pressed(page, /^Note on element/), "false");
+
+    // J and K turn pages, in the document and while presenting.
+    await page.setViewportSize({ width: 1200, height: 420 });
+    const top = (id: string) =>
+      page.evaluate(
+        (id) => document.querySelector(`[data-unslide-page="${id}"]`)!.getBoundingClientRect().top,
+        id,
+      );
+    // The next page's top comes as close to the top of the screen as the document allows.
+    const before = await top("detail");
+    await page.keyboard.press("j");
+    await page.waitForFunction(
+      () =>
+        window.scrollY > 0 &&
+        window.scrollY >= document.documentElement.scrollHeight - innerHeight - 1,
+    );
+    assert.ok((await top("detail")) < before);
+    await page.keyboard.press("k");
+    await page.waitForFunction(
+      () =>
+        Math.abs(
+          document.querySelector('[data-unslide-page="summary"]')!.getBoundingClientRect().top,
+        ) < 1,
+    );
+    assert.ok((await top("summary")) > -1);
+    await page.keyboard.press("p");
+    // Tab from the page reaches the viewer's own controls, the panel included.
+    const reached = new Set<string>();
+    for (let step = 0; step < 24; step += 1) {
+      await page.keyboard.press("Tab");
+      reached.add(
+        await page.evaluate(() => {
+          const active = document.querySelector("unslide-viewer")!.shadowRoot!.activeElement;
+          return active?.closest(".panel") ? "panel" : active?.closest(".toolbar") ? "toolbar" : "";
+        }),
+      );
+    }
+    assert.ok(reached.has("panel") && reached.has("toolbar"));
+    await page.keyboard.press("j");
+    assert.equal(new URL(page.url()).hash, "#present=detail");
+    await page.keyboard.press("k");
+    assert.equal(new URL(page.url()).hash, "#present=summary");
+    await page.keyboard.press("Escape");
+
+    // Narrow screens: the tools are one menu, and the panel a bottom sheet.
+    await page.setViewportSize({ width: 360, height: 700 });
+    await page.getByRole("button", { name: /^Tool: Select/ }).click();
+    await page.getByRole("menuitemradio", { name: /Note on text/ }).click();
+    assert.equal(
+      await page.getByRole("button", { name: /^Tool: Note on text/ }).getAttribute("aria-expanded"),
+      "false",
+    );
+    const sheet = await page.locator("unslide-viewer .panel").boundingBox();
+    assert.equal(sheet?.x, 0);
+    assert.equal(Math.round((sheet?.y ?? 0) + (sheet?.height ?? 0)), 700);
     assert.deepEqual(problems, []);
   });
 });
