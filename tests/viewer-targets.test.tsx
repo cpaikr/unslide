@@ -671,6 +671,12 @@ test("the panel lists notes and pins point notes; V, J, K, B, and Shift+wheel wo
       );
     }
     assert.ok(reached.has("panel") && reached.has("toolbar"));
+    // Tabbing may end in a note's editor, where J would type; the keys act from outside it.
+    await page.evaluate(() =>
+      (
+        document.querySelector("unslide-viewer")!.shadowRoot!.activeElement as HTMLElement | null
+      )?.blur(),
+    );
     await page.keyboard.press("j");
     assert.equal(new URL(page.url()).hash, "#present=detail");
     await page.keyboard.press("k");
