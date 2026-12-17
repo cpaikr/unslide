@@ -2,7 +2,7 @@
 
 ## Current
 
-- [Viewer in-file save](plans/viewer-in-file-save.md)
+_None._
 
 ## Plans
 
