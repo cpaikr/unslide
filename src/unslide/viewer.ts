@@ -1320,10 +1320,17 @@ svg {
     return element;
   }
 
-  /** Scrolls the document so a note's mark or pin is in view, when it is not. */
+  /**
+   * Scrolls a note's target into view, through report elements that scroll
+   * too, or its pin; then clear of a bottom sheet.
+   */
   function reveal(marks: HTMLElement): void {
     if (presentation || !marks.isConnected) return;
-    const shape = marks.firstElementChild?.getBoundingClientRect();
+    const item = placed.find((candidate) => candidate.marks === marks);
+    const node = item?.target ?? item?.range?.startContainer.parentElement ?? null;
+    // Only the target knows the report elements that may clip it.
+    node?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    const shape = (item?.range ?? node ?? marks.firstElementChild)?.getBoundingClientRect();
     if (!shape) return;
     const panel = shell && !shell.panel.hidden ? shell.panel : null;
     const bottom = panel && panel.offsetLeft <= 1 ? panel.offsetTop : window.innerHeight;
@@ -1536,7 +1543,6 @@ svg {
     const page = currentPage();
     const pageId = page ? pageIdOf(page) : null;
     if (pageId === followedPage) return;
-    followedPage = pageId;
     const list = shell.panelList;
     let current: HTMLElement | null = null;
     for (const group of list.querySelectorAll<HTMLElement>(".group")) {
@@ -1549,8 +1555,10 @@ svg {
       shell.panel.matches(":hover") ||
       shell.panel.contains(shell.shadow.activeElement)
     ) {
+      // Not recorded, so the follow happens once the reader leaves the panel.
       return;
     }
+    followedPage = pageId;
     list.scrollTo({ top: current.offsetTop, behavior: reducedMotion() ? "auto" : "smooth" });
   }
 
@@ -1642,10 +1650,11 @@ svg {
     const list = notes.get(pageId) ?? [];
     list.push(note);
     notes.set(pageId, list);
-    // A new note shows the panel even after the reader hid it.
+    // A new note shows the panel, overriding the reader's choice to hide it;
+    // otherwise the panel stays automatic, so it closes with the last note.
     if (notesHidden) {
       notesHidden = false;
-      panelChoice = true;
+      if (panelChoice === false) panelChoice = true;
       updateChrome();
     }
     renderNotes(note.id);
@@ -2330,6 +2339,8 @@ svg {
     const panelList = document.createElement("div");
     panelList.className = "panel-list";
     panel.append(panelHead, panelList);
+    // A follow held back while the reader was in the panel happens on leaving.
+    panel.addEventListener("pointerleave", () => scheduleFollow());
     ui.append(layers, picker, hoverBox, panel, chrome);
     shadow.append(style, ui);
     // After <body>, not in it: a new last child of <body> would change which

@@ -546,6 +546,12 @@ test("the panel lists notes and pins point notes; V, J, K, H, and Shift+wheel wo
     assert.equal(await panelShown(), false);
     assert.equal(await pressed(page, /^Notes panel/), "false");
 
+    // The first note opens the panel by itself, and it closes with the last one.
+    await page.keyboard.press("n");
+    await page.keyboard.insertText("Gone soon");
+    await page.locator("unslide-viewer .note").getByRole("button", { name: "Delete note" }).click();
+    assert.equal(await panelShown(), false);
+
     // A note without a target is a numbered pin, with the same number in its card.
     await page.keyboard.press("n");
     await page.keyboard.insertText("Whole page");
