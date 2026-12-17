@@ -224,6 +224,12 @@ test("the text tool attaches a note to a selection that follows it into presenta
     assert.equal(await pressed(page, /^Note on text/), "true");
 
     await dragOver(page, '[data-unslide-page="summary"] p', "revenue grew");
+    // The note opens once the release settles, so wait for its editor.
+    await page.waitForFunction(
+      () =>
+        document.querySelector("unslide-viewer")?.shadowRoot?.activeElement instanceof
+        HTMLTextAreaElement,
+    );
     await page.keyboard.insertText("Which regions?");
     await page.keyboard.press("Escape");
     await page.keyboard.press("Escape");
