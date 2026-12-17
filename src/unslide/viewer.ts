@@ -1327,10 +1327,15 @@ svg {
   function reveal(marks: HTMLElement): void {
     if (presentation || !marks.isConnected) return;
     const item = placed.find((candidate) => candidate.marks === marks);
-    const node = item?.target ?? item?.range?.startContainer.parentElement ?? null;
-    // Only the target knows the report elements that may clip it.
-    node?.scrollIntoView({ block: "nearest", inline: "nearest" });
-    const shape = (item?.range ?? node ?? marks.firstElementChild)?.getBoundingClientRect();
+    const target = item?.range ?? item?.target ?? null;
+    // Report elements that scroll may clip the target; the window comes last.
+    if (target) {
+      const from = item?.range
+        ? item.range.startContainer.parentElement
+        : item?.target?.parentElement;
+      scrollIntoScrollers(target, from ?? null);
+    }
+    const shape = (target ?? marks.firstElementChild)?.getBoundingClientRect();
     if (!shape) return;
     const panel = shell && !shell.panel.hidden ? shell.panel : null;
     const bottom = panel && panel.offsetLeft <= 1 ? panel.offsetTop : window.innerHeight;
@@ -1339,6 +1344,31 @@ svg {
       top: shape.top + shape.height / 2 - bottom / 2,
       behavior: reducedMotion() ? "auto" : "smooth",
     });
+  }
+
+  /**
+   * Scrolls each report element from `from` outward that scrolls its
+   * overflow, so `target` is inside its visible area. A text range may start
+   * directly in such an element, which `scrollIntoView` on the element itself
+   * would not scroll.
+   */
+  function scrollIntoScrollers(target: Range | Element, from: Element | null): void {
+    for (let element = from; element; element = element.parentElement) {
+      if (element === document.body || element === document.documentElement) break;
+      const style = getComputedStyle(element);
+      if (!/auto|scroll/.test(`${style.overflowX} ${style.overflowY}`)) continue;
+      const box = element.getBoundingClientRect();
+      const shape = target.getBoundingClientRect();
+      const top = box.top + element.clientTop;
+      const left = box.left + element.clientLeft;
+      const below = shape.bottom - (top + element.clientHeight);
+      const right = shape.right - (left + element.clientWidth);
+      // Nearest edge, keeping the start in view when the target is larger.
+      if (shape.top < top) element.scrollTop -= top - shape.top;
+      else if (below > 0) element.scrollTop += Math.min(below, shape.top - top);
+      if (shape.left < left) element.scrollLeft -= left - shape.left;
+      else if (right > 0) element.scrollLeft += Math.min(right, shape.left - left);
+    }
   }
 
   function reducedMotion(): boolean {

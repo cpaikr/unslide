@@ -61,6 +61,13 @@ function Report() {
             <p>
               <a href="#linked">Read the regional notes</a>
             </p>
+            <div className="scroller" style={{ height: "24px", overflow: "auto" }}>
+              Line one of the appendix.
+              <br />
+              Line two.
+              <br />
+              Deep in the box.
+            </div>
           </article>
         </main>
         <PresentationViewer documentId={documentId} />
@@ -675,6 +682,43 @@ test("the panel lists notes and pins point notes; V, J, K, H, and Shift+wheel wo
     const sheet = await page.locator("unslide-viewer .panel").boundingBox();
     assert.equal(sheet?.x, 0);
     assert.equal(Math.round((sheet?.y ?? 0) + (sheet?.height ?? 0)), 700);
+    assert.deepEqual(problems, []);
+  });
+});
+
+test("revealing a note scrolls report elements that clip its text", async () => {
+  await scenario(async (browser, path) => {
+    const { page, problems } = await open(browser, path, {
+      stored: {
+        detail: [
+          {
+            id: "deep",
+            text: "Check the appendix",
+            x: 0.5,
+            y: 0.9,
+            anchor: "Deep in the box.",
+            createdAt: "2026-01-01T00:00:00.000Z",
+            updatedAt: "2026-01-01T00:00:00.000Z",
+            // The quote starts in the scrolling element's own text.
+            target: { kind: "text", quote: "Deep in the box.", prefix: "Line two. ", suffix: "" },
+          },
+        ],
+      },
+    });
+    await wake(page);
+    const clipped = () =>
+      page.evaluate(() => {
+        const box = document.querySelector(".scroller")!;
+        const text = Array.from(box.childNodes).find((node) => node.textContent?.includes("Deep"))!;
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        const shape = range.getBoundingClientRect();
+        const area = box.getBoundingClientRect();
+        return shape.top < area.top - 1 || shape.bottom > area.bottom + 1;
+      });
+    assert.equal(await clipped(), true);
+    await page.locator("unslide-viewer .note-foot").click();
+    assert.equal(await clipped(), false);
     assert.deepEqual(problems, []);
   });
 });
