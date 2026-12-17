@@ -28,9 +28,13 @@ body {
   right: 17mm;
   left: 17mm;
   display: flex;
+  align-items: baseline;
   justify-content: space-between;
   color: var(--chrome-color, #5f6a63);
   font-size: 7.5pt;
+  /* A fixed line height, so a fallback font for Korean text does not make
+     one page's header taller than the others. */
+  line-height: 1.4;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
