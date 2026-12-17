@@ -309,7 +309,13 @@ test("the element tool detects, walks, and attaches to report elements", async (
     assert.equal(await hoverLabel(page), "<div.cards>");
     await page.keyboard.press("Shift+ArrowUp");
     assert.equal(await hoverLabel(page), "Page: click to place a note here");
+    // Down leads back toward the element under the pointer.
     await page.keyboard.press("Shift+ArrowDown");
+    assert.equal(await hoverLabel(page), "<div.cards>");
+    await page.keyboard.press("Shift+ArrowDown");
+    assert.equal(await hoverLabel(page), "<div.card>");
+    const heading = await elementBox(page, '[data-unslide-page="summary"] h2');
+    await page.mouse.move(heading.left + 3, heading.top + 3);
     assert.equal(await hoverLabel(page), "<h2>");
     await page.keyboard.press("Shift+ArrowDown");
     assert.equal(await hoverLabel(page), "<h2>", "a heading has no pickable child");
@@ -537,7 +543,7 @@ test("equal quote matches go to the saved point, and a replaced element is not o
   });
 });
 
-test("the panel lists notes and pins point notes; V, J, K, H, and Shift+wheel work", async () => {
+test("the panel lists notes and pins point notes; V, J, K, B, and Shift+wheel work", async () => {
   await scenario(async (browser, path) => {
     const { page, problems } = await open(browser, path);
     await page.emulateMedia({ reducedMotion: "reduce" });
@@ -596,11 +602,11 @@ test("the panel lists notes and pins point notes; V, J, K, H, and Shift+wheel wo
     assert.equal(await page.locator("unslide-viewer .note .badge").textContent(), "1");
     await page.keyboard.press("Escape");
 
-    // H hides the panel with every pin, and shows them again.
-    await page.keyboard.press("h");
+    // B hides the panel with every pin, and shows them again.
+    await page.keyboard.press("b");
     assert.equal(await panelShown(), false);
     assert.equal((await drawn(page)).pins.length, 0);
-    await page.keyboard.press("h");
+    await page.keyboard.press("b");
     assert.equal(await panelShown(), true);
     assert.equal((await drawn(page)).pins.length, 1);
 
@@ -719,6 +725,184 @@ test("revealing a note scrolls report elements that clip its text", async () => 
     assert.equal(await clipped(), true);
     await page.locator("unslide-viewer .note-foot").click();
     assert.equal(await clipped(), false);
+    assert.deepEqual(problems, []);
+  });
+});
+
+function pointNote(id: string, text: string, y: number) {
+  return {
+    id,
+    text,
+    x: 0.5,
+    y,
+    anchor: "",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+  };
+}
+
+test("the panel lists the pages in view; Shift+J and Shift+K go to notes; ? lists the keys", async () => {
+  await scenario(async (browser, path) => {
+    const { page, problems } = await open(browser, path, {
+      stored: {
+        summary: [pointNote("a", "First", 0.2)],
+        detail: [pointNote("b", "Second", 0.3), pointNote("c", "Third", 0.6)],
+      },
+    });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    // Only the first page is in view.
+    await page.setViewportSize({ width: 1200, height: 300 });
+    await wake(page);
+    const panel = () =>
+      page.evaluate(() => {
+        const shadow = document.querySelector("unslide-viewer")!.shadowRoot!;
+        const more = (side: string) => {
+          const control = shadow.querySelector<HTMLElement>(`.more-${side}`)!;
+          return control.hidden ? null : control.textContent;
+        };
+        return {
+          listed: Array.from(
+            shadow.querySelectorAll<HTMLTextAreaElement>(".group:not([hidden]) textarea"),
+            (textarea) => textarea.value,
+          ),
+          before: more("before"),
+          after: more("after"),
+          current:
+            shadow.querySelector<HTMLTextAreaElement>(".note.current textarea")?.value ?? null,
+          count: shadow.querySelector(".panel-count")!.textContent,
+        };
+      });
+    assert.deepEqual(await panel(), {
+      listed: ["First"],
+      before: null,
+      after: "2 notes on later pages",
+      current: null,
+      count: "3",
+    });
+
+    // Shift+J and Shift+K go from note to note, lighting each without taking focus.
+    await page.keyboard.press("Shift+J");
+    assert.equal((await panel()).current, "First");
+    await page.keyboard.press("Shift+J");
+    await page.waitForFunction(() =>
+      Array.from(
+        document
+          .querySelector("unslide-viewer")!
+          .shadowRoot!.querySelectorAll<HTMLTextAreaElement>(".group:not([hidden]) textarea"),
+      ).some((textarea) => textarea.value === "Second"),
+    );
+    assert.equal((await panel()).current, "Second");
+    assert.ok(await page.evaluate(() => window.scrollY > 0));
+    await page.keyboard.press("Shift+K");
+    assert.equal((await panel()).current, "First");
+    await page.keyboard.press("Escape");
+    assert.equal((await panel()).current, null);
+
+    // The count of later notes goes to their page.
+    await page.evaluate(() => window.scrollTo(0, 0));
+    await page.waitForFunction(
+      () =>
+        document.querySelector("unslide-viewer")!.shadowRoot!.querySelector(".more-after")!
+          .textContent === "2 notes on later pages",
+    );
+    await page.locator("unslide-viewer .more-after").click();
+    await page.waitForFunction(
+      () =>
+        Math.abs(
+          document.querySelector('[data-unslide-page="detail"]')!.getBoundingClientRect().top,
+        ) < 1,
+    );
+    // The panel follows at once, although the pointer is still over it.
+    await page.waitForFunction(
+      () =>
+        document.querySelector("unslide-viewer")!.shadowRoot!.querySelector(".more-before")!
+          .textContent === "1 note on earlier pages",
+    );
+    const after = await panel();
+    assert.deepEqual(after.listed, ["Second", "Third"]);
+    assert.equal(after.after, null);
+
+    // ? lists every key, and Esc closes the list.
+    const keys = page.getByRole("dialog", { name: "Keyboard shortcuts" });
+    await page.keyboard.press("?");
+    assert.equal(await keys.isVisible(), true);
+    assert.equal(
+      await page
+        .getByRole("button", { name: "Keyboard shortcuts (?)" })
+        .getAttribute("aria-expanded"),
+      "true",
+    );
+    await page.keyboard.press("Escape");
+    assert.equal(await keys.isVisible(), false);
+    // From its button, the list takes focus, and hands it back when it closes.
+    await page.getByRole("button", { name: "Keyboard shortcuts (?)" }).click();
+    await page.keyboard.press("Escape");
+    assert.equal(await keys.isVisible(), false);
+    assert.equal(
+      await page.evaluate(
+        () =>
+          document
+            .querySelector("unslide-viewer")!
+            .shadowRoot!.activeElement?.getAttribute("aria-label") ?? null,
+      ),
+      "Keyboard shortcuts (?)",
+    );
+    // With notes hidden, Shift+J says so instead of walking hidden notes.
+    await page.keyboard.press("b");
+    await page.keyboard.press("Shift+J");
+    assert.equal(
+      await page.locator("unslide-viewer .toast").textContent(),
+      "Notes are hidden. Press B to show them.",
+    );
+    assert.deepEqual(problems, []);
+  });
+});
+
+test("while presenting, the wheel turns pages and the toolbar stays while the reader works", async () => {
+  await scenario(async (browser, path) => {
+    const { page, problems } = await open(browser, path);
+    await wake(page);
+    const idle = () =>
+      page.evaluate(() =>
+        document
+          .querySelector("unslide-viewer")!
+          .shadowRoot!.querySelector(".toolbar")!
+          .classList.contains("idle"),
+      );
+    // In the document the toolbar never fades.
+    await page.waitForTimeout(2900);
+    assert.equal(await idle(), false);
+
+    await page.keyboard.press("p");
+    await page.mouse.move(600, 300);
+    await page.mouse.wheel(0, 120);
+    await page.waitForURL(/#present=detail$/);
+    // One turn of the wheel turns one page, also when it keeps coasting.
+    await page.mouse.wheel(0, 120);
+    assert.equal(new URL(page.url()).hash, "#present=detail");
+    await page.waitForTimeout(400);
+    await page.mouse.wheel(0, -120);
+    await page.waitForURL(/#present=summary$/);
+
+    // The toolbar fades once the pointer rests, but not while a tool is on.
+    await page.waitForFunction(
+      () =>
+        document
+          .querySelector("unslide-viewer")!
+          .shadowRoot!.querySelector(".toolbar")!
+          .classList.contains("idle"),
+      undefined,
+      { timeout: 5000 },
+    );
+    await page.keyboard.press("e");
+    assert.equal(await idle(), false);
+    const hint = page.locator("unslide-viewer .hint");
+    assert.match((await hint.textContent()) ?? "", /Shift\+ScrollLarger or smaller/);
+    await page.waitForTimeout(2900);
+    assert.equal(await idle(), false);
+    await page.keyboard.press("v");
+    assert.equal(await hint.isVisible(), false);
+    assert.equal(await idle(), true);
     assert.deepEqual(problems, []);
   });
 });

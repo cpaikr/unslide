@@ -92,6 +92,15 @@ Decided with the user on 2026-12-17 after trying the merged viewer:
   document mode they scroll the next or previous page's top into view.
 - Element depth: Shift+wheel walks to the parent or child element in both
   modes, alongside Shift+Up and Shift+Down. The plain wheel keeps scrolling.
+- Second check, same day: the panel lists only the notes of the pages in view,
+  with how many notes earlier and later pages hold and a button to go there;
+  Shift+`J` and Shift+`K` go to the next and previous note; `B` replaces `H`
+  (the sidebar key of editors), one key per action; the toolbar stays in
+  document mode and, while presenting, fades only when the reader is not
+  working (no tool on, no note being edited, no menu open); a hint above the
+  toolbar shows the active tool's keys, and `?` lists every key; the plain
+  wheel turns pages while presenting; walking down the element tree goes back
+  toward the element under the pointer.
 - No shadcn: the viewer stays a self-contained script without React at run
   time (D7). The panel and toolbar borrow its visual conventions in the
   viewer's own CSS: neutral surfaces, radius, focus rings, segmented group,
@@ -164,7 +173,7 @@ None.
   Select, Text, and Element group (a menu below 640 px); `V`, `J`, `K`, and
   Shift+wheel. Until the reader shows or hides the panel, it is shown exactly
   when there are notes, so a report without notes opens without it.
-  `tests/viewer-targets.test.tsx` covers the panel, pins, `H`, `V`, `J`/`K`
+  `tests/viewer-targets.test.tsx` covers the panel, pins, its toggle key, `V`, `J`/`K`
   in both modes, Shift+wheel, the narrow menu, and the bottom sheet.
 
 - An independent review of the revision led to these changes: the presented
@@ -176,6 +185,11 @@ None.
   keeps one label with a pressed state; the tool menu takes Home and End and
   closes on resize; notes of an unmatched page get no pin number.
 
+- The second check's changes are on the same branch (PR #34):
+  `tests/viewer-targets.test.tsx` covers the panel's pages in view with its
+  earlier and later counts, Shift+`J`/`K`, the key list, `B`, the walk toward
+  the pointer, wheel paging, and the toolbar's fading rules.
+
 ## Next action
 
-Open the revision's PR, then the manual check in desktop Chrome.
+The user's next manual check in desktop Chrome, then merge PR #34.

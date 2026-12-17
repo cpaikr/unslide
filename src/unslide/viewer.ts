@@ -154,7 +154,13 @@ export function viewerClient(config: ViewerConfig, format: NotesFormat): void {
     hoverLabel: HTMLElement;
     toolbar: HTMLElement;
     toast: HTMLElement;
+    announcer: HTMLElement;
+    hint: HTMLElement;
+    keys: HTMLElement;
+    keysButton: HTMLButtonElement;
     panel: HTMLElement;
+    moreBefore: HTMLButtonElement;
+    moreAfter: HTMLButtonElement;
     panelList: HTMLElement;
     panelCount: HTMLElement;
     panelClose: HTMLButtonElement;
@@ -195,8 +201,14 @@ export function viewerClient(config: ViewerConfig, format: NotesFormat): void {
   // it (`panelChoice`), the panel is shown exactly when there are notes.
   let notesHidden = false;
   let panelChoice: boolean | null = null;
-  // The page whose group the panel last followed in document mode.
-  let followedPage: string | null = null;
+  // The pages whose notes the panel last showed, so it scrolls only when they change.
+  let shownRange: string | null = null;
+  // The note Shift+J and Shift+K last went to; lit until the reader clicks or presses Esc.
+  let currentNoteId: string | null = null;
+  // The pointer has rested long enough for a presentation's toolbar to fade.
+  let idleElapsed = false;
+  // Until then the panel follows scrolling the reader asked for, even under the pointer.
+  let followUntil = 0;
   let placed: Placed[] = [];
   // Overlay layers by page, positioned over each page box.
   const pageLayers = new Map<HTMLElement, HTMLElement>();
@@ -282,8 +294,8 @@ export function viewerClient(config: ViewerConfig, format: NotesFormat): void {
   box-shadow: 0 0 0 1px rgb(17 18 20 / 45%), inset 0 0 0 1px rgb(17 18 20 / 45%);
   transition: background-color 150ms ease-out;
 }
-.marks.active .mark { background: rgb(255 214 61 / 60%); }
-.marks.active .outline { background: rgb(242 201 76 / 16%); }
+.marks.active .mark, .marks.current .mark { background: rgb(255 214 61 / 60%); }
+.marks.active .outline, .marks.current .outline { background: rgb(242 201 76 / 16%); }
 .picker {
   position: fixed;
   inset: 0;
@@ -366,6 +378,7 @@ button:active { background: rgb(255 255 255 / 15%); }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 button[aria-pressed="true"] { background: rgb(242 201 76 / 16%); color: var(--accent); }
 button[aria-pressed="true"]:hover { background: rgb(242 201 76 / 24%); color: var(--accent); }
+.keys-button[aria-expanded="true"] { background: rgb(242 201 76 / 16%); color: var(--accent); }
 button:disabled { opacity: 0.32; cursor: default; background: none; color: var(--ink-muted); }
 svg {
   width: 20px;
@@ -386,7 +399,7 @@ svg {
 }
 .separator { width: 1px; height: 20px; margin: 0 5px; background: rgb(255 255 255 / 13%); }
 .toast {
-  max-width: min(440px, calc(100vw - 32px));
+  max-width: min(520px, calc(100vw - 32px));
   padding: 8px 14px;
   border-radius: 999px;
   background: #f3f3f1;
@@ -398,6 +411,73 @@ svg {
   transition: opacity 200ms cubic-bezier(0.16, 1, 0.3, 1), transform 200ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 .toast.visible { opacity: 1; transform: none; }
+/* Keys as keycaps, in the hint above the toolbar and in the key list. */
+kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: rgb(255 255 255 / 9%);
+  box-shadow: inset 0 -1px 0 rgb(255 255 255 / 10%);
+  color: var(--ink);
+  font: 600 11px/1 var(--font);
+  white-space: nowrap;
+}
+.combo { display: inline-flex; align-items: center; gap: 3px; color: var(--ink-muted); }
+/* While a tool is on, what to do with it and the keys that work. */
+.hint {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 6px 16px;
+  max-width: min(640px, calc(100vw - 24px));
+  padding: 7px 14px;
+  border-radius: 16px;
+  background: var(--surface);
+  box-shadow: 0 10px 28px rgb(0 0 0 / 32%);
+  color: var(--ink-muted);
+  font-size: 12px;
+  animation: rise 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.hint-item { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.hint-lead { color: #fff; font-weight: 600; }
+.keys {
+  display: flex;
+  flex-direction: column;
+  width: min(640px, calc(100vw - 24px));
+  max-height: calc(100vh - 120px);
+  border-radius: 14px;
+  background: var(--surface);
+  box-shadow: 0 16px 40px rgb(0 0 0 / 40%), 0 2px 6px rgb(0 0 0 / 26%);
+  pointer-events: auto;
+  animation: rise 160ms cubic-bezier(0.16, 1, 0.3, 1);
+}
+.keys-head { display: flex; align-items: center; min-height: 48px; padding: 6px 6px 6px 18px; }
+.keys-head button { width: 32px; height: 32px; margin-left: auto; }
+.keys-head svg { width: 16px; height: 16px; }
+.keys-body {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(250px, 1fr));
+  gap: 18px 28px;
+  overflow-y: auto;
+  padding: 2px 18px 18px;
+  scrollbar-color: rgb(255 255 255 / 22%) transparent;
+  scrollbar-width: thin;
+}
+.keys h2 { margin: 0 0 6px; color: var(--ink-muted); font-size: 12px; font-weight: 600; }
+.keys dl { display: grid; gap: 2px; margin: 0; }
+.keys dl div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 28px;
+}
+.keys dt { color: var(--ink); font-weight: 400; }
+.keys dd { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; margin: 0; }
 /* Notes panel: every note in one place, like the comments pane of a slide editor. */
 .panel {
   position: fixed;
@@ -439,6 +519,24 @@ svg {
   scrollbar-width: thin;
 }
 .group + .group { margin-top: 18px; }
+/* Notes of pages out of view: how many, and a way to them. */
+.more {
+  display: flex;
+  justify-content: flex-start;
+  gap: 8px;
+  width: auto;
+  height: 34px;
+  margin: 0 8px;
+  padding: 0 10px;
+  border-radius: 8px;
+  color: var(--ink-muted);
+  font: 500 12px/1 var(--font);
+  font-variant-numeric: tabular-nums;
+}
+.more svg { width: 14px; height: 14px; }
+.more-before { margin-bottom: 6px; }
+.more-after { margin: 6px 8px 8px; }
+.more-after svg { rotate: 180deg; }
 .group-head {
   display: flex;
   align-items: baseline;
@@ -469,7 +567,7 @@ svg {
   transition: outline-color 150ms ease-out;
 }
 .note.new { animation: enter 160ms cubic-bezier(0.16, 1, 0.3, 1); }
-.note.active, .note:focus-within { outline-color: var(--accent); }
+.note.active, .note.current, .note:focus-within { outline-color: var(--accent); }
 .note textarea {
   all: unset;
   box-sizing: border-box;
@@ -537,7 +635,7 @@ svg {
   pointer-events: auto;
   transition: scale 150ms cubic-bezier(0.16, 1, 0.3, 1);
 }
-.pin:hover, .pin:active, .marks.active .pin { scale: 1.18; background: var(--note); color: var(--note-ink); }
+.pin:hover, .pin:active, .marks.active .pin, .marks.current .pin { scale: 1.18; background: var(--note); color: var(--note-ink); }
 .pin:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
 /* The tool group always shows which tool is on. */
 .tools {
@@ -599,8 +697,11 @@ svg {
     animation-name: rise;
   }
   .ui.panel-open .chrome { right: 0; bottom: calc(var(--sheet-height) + 10px); }
+  .ui.panel-open .keys { max-height: calc(100vh - var(--sheet-height) - 80px); }
   .tools { display: none; }
   .tool-switch { display: grid; }
+  /* Phones have no keys to list; ? still opens the list on a narrow window. */
+  .keys-button { display: none; }
 }
 @media (max-width: 440px) {
   button { width: 32px; height: 32px; }
@@ -636,6 +737,7 @@ svg {
       '<path d="M5.2 4.3a.6.6 0 0 1 .8-.8l13.6 5.6a.6.6 0 0 1-.1 1.1l-5.4 1.4a1.8 1.8 0 0 0-1.3 1.3l-1.4 5.4a.6.6 0 0 1-1.1.1z"/>',
     panel: '<rect x="3.5" y="4" width="17" height="16" rx="2"/><path d="M14.5 4v16"/>',
     chevron: '<path d="M7 14.5l5-5 5 5"/>',
+    keys: '<rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6.5 10h.01M10 10h.01M13.5 10h.01M17 10h.01M8 14h8"/>',
   };
 
   // Notes format and storage --------------------------------------------------
@@ -1065,7 +1167,7 @@ svg {
       layout();
       measure();
       autosizeNotes();
-      followPage();
+      filterPanel();
     });
   }
 
@@ -1434,7 +1536,7 @@ svg {
     ui.panelList.replaceChildren();
     pageLayers.clear();
     placed = [];
-    followedPage = null;
+    shownRange = null;
     // The presented page refits into the space the panel leaves.
     if (applyPanel()) layout();
     if (notesHidden) return;
@@ -1445,6 +1547,7 @@ svg {
       const section = document.createElement("section");
       section.className = "group";
       section.dataset.pageId = group.pageId;
+      if (group.number !== null) section.dataset.index = String(group.number - 1);
       const head = document.createElement("div");
       head.className = "group-head";
       const title = document.createElement("span");
@@ -1515,7 +1618,7 @@ svg {
     refreshPanel();
     measure();
     autosizeNotes();
-    followPage();
+    markCurrentNote();
     const created = placed.find((item) => item.note.id === focusId)?.element;
     if (created) {
       // Only a new note enters with motion, so redraws do not flicker.
@@ -1553,8 +1656,12 @@ svg {
       return;
     }
     const count = ui.panelList.querySelectorAll(".note").length;
-    ui.panelCount.textContent = String(count);
+    // Every note, also those of pages the panel does not list.
+    ui.panelCount.textContent = String(
+      Array.from(notes.values()).reduce((total, list) => total + list.length, 0),
+    );
     ui.panelList.querySelector(".empty")?.remove();
+    filterPanel(true);
     if (count > 0) return;
     const empty = document.createElement("p");
     empty.className = "empty";
@@ -1567,29 +1674,139 @@ svg {
     ui.panelList.append(empty);
   }
 
-  /** In document mode the panel follows the page in view, unless the reader is in it. */
-  function followPage(): void {
-    if (!shell || presentation || notesHidden) return;
-    const page = currentPage();
-    const pageId = page ? pageIdOf(page) : null;
-    if (pageId === followedPage) return;
-    const list = shell.panelList;
-    let current: HTMLElement | null = null;
-    for (const group of list.querySelectorAll<HTMLElement>(".group")) {
-      const on = group.dataset.pageId === pageId;
-      group.classList.toggle("current", on);
-      if (on) current = group;
-    }
+  /** Index ranges of the pages in view: the presented page, or those on screen. */
+  function pagesInView(): { first: number; last: number } {
+    if (presentation) return { first: presentation.index, last: presentation.index };
+    const pages = documentPages();
+    let first = -1;
+    let last = -1;
+    pages.forEach((page, index) => {
+      const box = page.getBoundingClientRect();
+      if (box.bottom <= 0 || box.top >= window.innerHeight) return;
+      if (first === -1) first = index;
+      last = index;
+    });
+    if (first === -1) first = last = mostVisibleIndex(pages);
+    return { first, last };
+  }
+
+  /**
+   * Lists only the notes of the pages in view, with how many notes the pages
+   * before and after hold. A group the reader is working in stays listed.
+   * In document mode this waits while the pointer is over the panel, so the
+   * list does not change under it, unless `force` (after a redraw).
+   */
+  function filterPanel(force = false): void {
+    if (!shell || notesHidden) return;
+    const ui = shell;
     if (
-      !current ||
-      shell.panel.matches(":hover") ||
-      shell.panel.contains(shell.shadow.activeElement)
+      !force &&
+      !presentation &&
+      performance.now() > followUntil &&
+      window.matchMedia("(hover: hover)").matches &&
+      ui.panel.matches(":hover")
     ) {
-      // Not recorded, so the follow happens once the reader leaves the panel.
       return;
     }
-    followedPage = pageId;
-    list.scrollTo({ top: current.offsetTop, behavior: reducedMotion() ? "auto" : "smooth" });
+    const { first, last } = pagesInView();
+    const current = currentPage();
+    const currentId = current ? pageIdOf(current) : null;
+    const active = ui.shadow.activeElement;
+    const listed = new Set<string>();
+    for (const group of ui.panelList.querySelectorAll<HTMLElement>(".group")) {
+      const pageId = group.dataset.pageId ?? "";
+      const at = group.dataset.index === undefined ? null : Number(group.dataset.index);
+      const shown =
+        at === null ||
+        (at >= first && at <= last) ||
+        (active !== null && group.contains(active)) ||
+        group.querySelector(".note.current") !== null;
+      group.hidden = !shown;
+      group.classList.toggle("current", pageId === currentId);
+      if (shown) listed.add(pageId);
+    }
+    // The pages before and after: their note counts, and the nearest with notes.
+    let before = 0;
+    let after = 0;
+    let previous: number | null = null;
+    let next: number | null = null;
+    const counted = new Set<string>();
+    for (const group of orderedNoteGroups()) {
+      if (group.number === null || counted.has(group.pageId)) continue;
+      counted.add(group.pageId);
+      if (listed.has(group.pageId)) continue;
+      const at = group.number - 1;
+      const count = savedNotes(group.pageId).length;
+      if (at < first) {
+        before += count;
+        previous = at;
+      } else if (at > last) {
+        after += count;
+        next ??= at;
+      }
+    }
+    const more = (
+      control: HTMLButtonElement,
+      count: number,
+      target: number | null,
+      where: string,
+    ) => {
+      control.hidden = count === 0;
+      control.dataset.index = target === null ? "" : String(target);
+      const label = control.querySelector("span");
+      if (label) label.textContent = `${noteLabel(count)} on ${where} pages`;
+    };
+    more(ui.moreBefore, before, previous, "earlier");
+    more(ui.moreAfter, after, next, "later");
+    // Pages in view without notes, while other pages have some.
+    const anyListed = ui.panelList.querySelector(".group:not([hidden]) .note") !== null;
+    const anyNotes = ui.panelList.querySelector(".note") !== null;
+    let quiet = ui.panelList.querySelector<HTMLElement>(".empty-view");
+    if (anyNotes && !anyListed) {
+      if (!quiet) {
+        quiet = document.createElement("p");
+        quiet.className = "empty empty-view";
+        ui.panelList.append(quiet);
+      }
+      quiet.textContent = presentation
+        ? "No notes on this page."
+        : first === last
+          ? "No notes on this page."
+          : "No notes on these pages.";
+    } else {
+      quiet?.remove();
+    }
+    // A new set of pages starts at the top of the list, or at the lit note.
+    const range = `${first}:${last}`;
+    if (range !== shownRange) {
+      shownRange = range;
+      if (!(active !== null && ui.panel.contains(active))) {
+        ui.panelList.scrollTop = 0;
+        scrollToCurrentCard();
+      }
+    }
+    // A count button that went away with its notes hands focus to the panel.
+    if (active instanceof HTMLElement && active.classList.contains("more") && active.hidden) {
+      ui.panelClose.focus();
+    }
+  }
+
+  /** Brings the lit note's card into the panel's view. */
+  function scrollToCurrentCard(): void {
+    if (!shell) return;
+    const card = placed.find((item) => item.note.id === currentNoteId)?.element;
+    if (!card || card.closest("[hidden]")) return;
+    const list = shell.panelList;
+    // The list is the cards' offset parent.
+    const top = card.offsetTop;
+    if (top < list.scrollTop || top + card.offsetHeight > list.scrollTop + list.clientHeight) {
+      list.scrollTo({ top: Math.max(0, top - 36), behavior: reducedMotion() ? "auto" : "smooth" });
+    }
+  }
+
+  /** Scrolling the reader asks for through the viewer moves the panel along, even under the pointer. */
+  function followScroll(): void {
+    followUntil = performance.now() + 1200;
   }
 
   function scheduleFollow(): void {
@@ -1597,8 +1814,110 @@ svg {
     shell.panelFrame = window.requestAnimationFrame(() => {
       if (!shell) return;
       shell.panelFrame = undefined;
-      followPage();
+      filterPanel();
     });
+  }
+
+  /** Goes to the nearest earlier or later page that has notes. */
+  function goToMore(control: HTMLButtonElement): void {
+    const index = Number(control.dataset.index);
+    if (control.dataset.index === "" || Number.isNaN(index)) return;
+    if (presentation) {
+      show(index);
+      return;
+    }
+    followScroll();
+    documentPages()[index]?.scrollIntoView({
+      block: "start",
+      behavior: reducedMotion() ? "auto" : "smooth",
+    });
+  }
+
+  /** Notes in reading order, with the page index each is on (null for an unmatched page). */
+  function notesInOrder(): Array<{ note: ViewerNote; index: number | null }> {
+    const seen = new Set<string>();
+    const order: Array<{ note: ViewerNote; index: number | null }> = [];
+    for (const group of orderedNoteGroups()) {
+      if (seen.has(group.pageId)) continue;
+      seen.add(group.pageId);
+      // A presentation shows only document pages.
+      if (presentation && group.number === null) continue;
+      for (const note of savedNotes(group.pageId)) {
+        order.push({ note, index: group.number === null ? null : group.number - 1 });
+      }
+    }
+    return order;
+  }
+
+  /**
+   * Goes to the next or previous note: from the one last gone to, or else from
+   * the page in view. The note's page comes into view and its card and target
+   * light up, without moving focus, so the keys keep working.
+   */
+  function stepNote(delta: 1 | -1): void {
+    if (notesHidden) {
+      showToast("Notes are hidden. Press B to show them.");
+      return;
+    }
+    followScroll();
+    const order = notesInOrder();
+    if (order.length === 0) {
+      showToast("No notes yet. Press N to add one.");
+      return;
+    }
+    let at = order.findIndex((entry) => entry.note.id === currentNoteId);
+    if (at === -1) {
+      const { first, last } = pagesInView();
+      const forward = order.findIndex((entry) => (entry.index ?? Infinity) >= first);
+      let back = -1;
+      order.forEach((entry, index) => {
+        if (entry.index !== null && entry.index <= last) back = index;
+      });
+      at = delta > 0 ? (forward === -1 ? order.length : forward) : back;
+      if (at === -1 || at === order.length) {
+        showToast(delta > 0 ? "No more notes after this page." : "No notes before this page.");
+        return;
+      }
+    } else if (at + delta < 0 || at + delta >= order.length) {
+      showToast(delta > 0 ? "That was the last note." : "That was the first note.");
+      return;
+    } else {
+      at += delta;
+    }
+    const entry = order[at];
+    if (!entry) return;
+    currentNoteId = entry.note.id;
+    if (presentation && entry.index !== null && entry.index !== presentation.index) {
+      show(entry.index);
+    } else {
+      markCurrentNote();
+    }
+    const item = placed.find((candidate) => candidate.note.id === entry.note.id);
+    if (item) reveal(item.marks);
+    showToast(`Note ${at + 1} of ${order.length}`, 1600);
+  }
+
+  /** Lights the note Shift+J or Shift+K went to, and brings its card into the panel's view. */
+  function markCurrentNote(): void {
+    if (!shell) return;
+    for (const item of placed) {
+      const on = item.note.id === currentNoteId;
+      item.element.classList.toggle("current", on);
+      item.marks.classList.toggle("current", on);
+    }
+    filterPanel(true);
+    scrollToCurrentCard();
+  }
+
+  function clearCurrentNote(): void {
+    if (currentNoteId === null) return;
+    currentNoteId = null;
+    for (const item of placed) {
+      item.element.classList.remove("current");
+      item.marks.classList.remove("current");
+    }
+    // Its page's group was kept listed for it.
+    scheduleFollow();
   }
 
   /**
@@ -1794,13 +2113,55 @@ svg {
     walkedFrom = null;
     showPick();
     updateChrome();
-    if (tool === "text") showToast("Select text on a page to attach a note. Esc stops.", 3200);
-    if (tool === "element") {
-      showToast(
-        "Click an element to attach a note. Shift+scroll or Shift+↑ picks a larger one. Esc stops.",
-        3600,
-      );
-    }
+    renderHint();
+    updateIdle();
+  }
+
+  /** Writes keys as chips: "Shift+J" becomes Shift + J. */
+  function keyChips(combo: string): HTMLElement {
+    const keys = document.createElement("span");
+    keys.className = "combo";
+    combo.split("+").forEach((key, index) => {
+      if (index > 0) keys.append("+");
+      const chip = document.createElement("kbd");
+      chip.textContent = key;
+      keys.append(chip);
+    });
+    return keys;
+  }
+
+  /** While a tool is on, the keys that work with it stay in view above the toolbar. */
+  function renderHint(): void {
+    if (!shell) return;
+    const hint = shell.hint;
+    hint.hidden = tool === null;
+    // The hint is not a live region, so the status line reads it out.
+    shell.announcer.textContent = "";
+    if (!tool) return;
+    const items: Array<[string | null, string]> =
+      tool === "text"
+        ? [
+            [null, "Select text on a page to attach a note"],
+            ["Esc", "Done"],
+          ]
+        : [
+            [null, "Click an element to attach a note"],
+            ["Shift+Scroll", "Larger or smaller"],
+            ["Enter", "Attach"],
+            ["Esc", "Done"],
+          ];
+    shell.announcer.textContent = items
+      .map(([combo, label]) => (combo ? `${combo.replace("+", " ")}: ${label}` : label))
+      .join(". ");
+    hint.replaceChildren(
+      ...items.map(([combo, label]) => {
+        const item = document.createElement("span");
+        item.className = combo ? "hint-item" : "hint-item hint-lead";
+        if (combo) item.append(keyChips(combo));
+        item.append(label);
+        return item;
+      }),
+    );
   }
 
   function toggleTool(next: Tool): void {
@@ -1816,7 +2177,7 @@ svg {
     panelChoice = !notesHidden;
     updateChrome();
     renderNotes();
-    if (notesHidden) showToast("Notes hidden. Press H to show them.");
+    if (notesHidden) showToast("Notes hidden. Press B to show them.");
   }
 
   /**
@@ -1830,10 +2191,16 @@ svg {
     }
     const pages = shownPages();
     if (pages.length === 0) return;
+    followScroll();
     const current = mostVisibleIndex(pages);
     const inside = (pages[current]?.getBoundingClientRect().top ?? 0) < -8;
     const index = delta > 0 ? current + 1 : inside ? current : current - 1;
     pages[index]?.scrollIntoView({ block: "start", behavior: reducedMotion() ? "auto" : "smooth" });
+  }
+
+  /** The report element at a point, under the viewer's own layers. */
+  function hitAt(clientX: number, clientY: number): Element | undefined {
+    return document.elementsFromPoint(clientX, clientY).find((element) => element !== shell?.host);
   }
 
   /** The element the element tool means at a point, on a page that is shown. */
@@ -1841,9 +2208,7 @@ svg {
     clientX: number,
     clientY: number,
   ): { page: HTMLElement; element: Element } | null {
-    const hit = document
-      .elementsFromPoint(clientX, clientY)
-      .find((element) => element !== shell?.host);
+    const hit = hitAt(clientX, clientY);
     const page = hit?.closest<HTMLElement>(pageSelector);
     if (!hit || !page) return null;
     if (presentation && page !== presentation.pages[presentation.index]) return null;
@@ -1872,7 +2237,11 @@ svg {
     );
   }
 
-  /** Moves the element tool to the parent or first qualifying child of what it points at. */
+  /**
+   * Moves the element tool to the parent of what it points at, or to the
+   * child that leads back to the element under the pointer, else the first
+   * qualifying child.
+   */
   function movePick(direction: "parent" | "child"): void {
     if (!picked) return;
     const { page, element } = picked;
@@ -1880,9 +2249,19 @@ svg {
       const parent = element === page ? null : element.parentElement;
       if (parent) picked = { page, element: format.detectElement(page, parent) };
     } else {
-      const child = Array.from(element.children).find(
-        (candidate) => format.detectElement(page, candidate) === candidate,
-      );
+      const hit = pointer ? hitAt(pointer.x, pointer.y) : undefined;
+      let toward: Element | null = null;
+      if (hit && hit !== element && element.contains(hit)) {
+        // The highest qualifying element between the pick and the pointer's.
+        for (let node: Element | null = hit; node && node !== element; node = node.parentElement) {
+          if (format.detectElement(page, node) === node) toward = node;
+        }
+      }
+      const child =
+        toward ??
+        Array.from(element.children).find(
+          (candidate) => format.detectElement(page, candidate) === candidate,
+        );
       if (child) picked = { page, element: child };
     }
     walkedFrom = pointer;
@@ -2162,11 +2541,128 @@ svg {
   function wake(): void {
     if (!shell) return;
     const ui = shell;
-    ui.toolbar.classList.remove("idle");
+    idleElapsed = false;
+    updateIdle();
     window.clearTimeout(ui.idleTimer);
     ui.idleTimer = window.setTimeout(() => {
-      ui.toolbar.classList.add("idle");
+      idleElapsed = true;
+      updateIdle();
     }, 2600);
+  }
+
+  /**
+   * The toolbar stays in view in document mode. While presenting it fades once
+   * the pointer rests, unless the reader is working: a tool on, the tool menu
+   * or the key list open, or a note being edited. Hovering or focusing the
+   * toolbar keeps it too (CSS).
+   */
+  function updateIdle(): void {
+    if (!shell) return;
+    const active = shell.shadow.activeElement;
+    const working =
+      tool !== null ||
+      !shell.menu.hidden ||
+      !shell.keys.hidden ||
+      (active !== null && shell.panel.contains(active));
+    shell.toolbar.classList.toggle("idle", presentation !== null && idleElapsed && !working);
+  }
+
+  /** The list of keys, opened with ? or its button. */
+  function toggleKeys(open = shell?.keys.hidden ?? false, fromButton = false): void {
+    if (!shell) return;
+    const ui = shell;
+    if (open === !ui.keys.hidden) return;
+    const focusInside = ui.keys.contains(ui.shadow.activeElement);
+    ui.keys.hidden = !open;
+    ui.keysButton.setAttribute("aria-expanded", String(open));
+    if (open) {
+      closeMenu(false);
+      if (fromButton) ui.keys.querySelector<HTMLElement>(".keys-head button")?.focus();
+    } else if (focusInside) {
+      ui.keysButton.focus();
+    }
+    updateIdle();
+  }
+
+  function buildKeys(sheet: HTMLElement, close: HTMLButtonElement): void {
+    sheet.className = "keys";
+    sheet.hidden = true;
+    sheet.id = "unslide-keys";
+    sheet.setAttribute("role", "dialog");
+    sheet.setAttribute("aria-label", "Keyboard shortcuts");
+    const head = document.createElement("div");
+    head.className = "keys-head";
+    const title = document.createElement("span");
+    title.className = "panel-title";
+    title.textContent = "Keyboard shortcuts";
+    head.append(title, close);
+    const sections: Array<[string, Array<[string, ...string[]]>]> = [
+      [
+        "Pages",
+        [
+          ["Next page", "J"],
+          ["Previous page", "K"],
+          ["Turn pages while presenting", "\u2190", "\u2192", "Scroll"],
+          ["First or last page", "Home", "End"],
+        ],
+      ],
+      [
+        "Notes",
+        [
+          ["Add a note", "N"],
+          ["Next note", "Shift+J"],
+          ["Previous note", "Shift+K"],
+          ["Show or hide notes", "B"],
+          ["Finish typing a note", "Esc"],
+          ["Copy notes", "C"],
+          ["Download notes", "D"],
+          ...(filePicker() ? [["Save notes in this file", "Ctrl+S"] as [string, string]] : []),
+        ],
+      ],
+      [
+        "Tools",
+        [
+          ["Select", "V"],
+          ["Note on text", "T"],
+          ["Note on element", "E"],
+          ["Larger or smaller element", "Shift+Scroll", "Shift+\u2191\u2193"],
+          ["Attach to the element", "Enter"],
+          ["Stop the tool", "Esc"],
+        ],
+      ],
+      [
+        "View",
+        [
+          ["Present", "P"],
+          ["Full screen while presenting", "F"],
+          ["Exit the presentation", "Esc"],
+          ["Show these shortcuts", "?"],
+        ],
+      ],
+    ];
+    const body = document.createElement("div");
+    body.className = "keys-body";
+    for (const [name, rows] of sections) {
+      const section = document.createElement("section");
+      const heading = document.createElement("h2");
+      heading.textContent = name;
+      const list = document.createElement("dl");
+      for (const [label, ...combos] of rows) {
+        const row = document.createElement("div");
+        const term = document.createElement("dt");
+        term.textContent = label;
+        const keys = document.createElement("dd");
+        combos.forEach((combo, index) => {
+          if (index > 0) keys.append(" ");
+          keys.append(keyChips(combo));
+        });
+        row.append(term, keys);
+        list.append(row);
+      }
+      section.append(heading, list);
+      body.append(section);
+    }
+    sheet.append(head, body);
   }
 
   function setIcon(element: HTMLButtonElement, label: string, icon: string): void {
@@ -2189,7 +2685,7 @@ svg {
     shell.toolSwitch.title = `Tool: ${toolNames[current]}`;
     shell.toolSwitch.setAttribute("aria-label", `Tool: ${toolNames[current]}`);
     shell.toolSwitch.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${icons[current]}</svg><svg viewBox="0 0 24 24" aria-hidden="true">${icons.chevron}</svg>`;
-    setIcon(shell.visibilityButton, "Notes panel (H)", icons.panel);
+    setIcon(shell.visibilityButton, "Notes panel (B)", icons.panel);
     shell.visibilityButton.setAttribute("aria-pressed", String(!notesHidden));
     if (!presentation) return;
     const total = presentation.pages.length;
@@ -2223,6 +2719,7 @@ svg {
         ...ui.exportButtons,
         separator(),
         ui.visibilityButton,
+        ui.keysButton,
         presentation.fullscreenButton,
         presentation.exitButton,
       );
@@ -2236,14 +2733,17 @@ svg {
         ...ui.exportButtons,
         separator(),
         ui.visibilityButton,
+        ui.keysButton,
       );
     }
     updateChrome();
+    updateIdle();
   }
 
   /** Opens the tool menu that stands in for the tool group on narrow screens. */
   function openMenu(): void {
     if (!shell) return;
+    toggleKeys(false);
     shell.menu.hidden = false;
     shell.toolSwitch.setAttribute("aria-expanded", "true");
     const items = Array.from(shell.menu.querySelectorAll<HTMLElement>("[data-tool]"));
@@ -2255,6 +2755,7 @@ svg {
     shell.menu.hidden = true;
     shell.toolSwitch.setAttribute("aria-expanded", "false");
     if (refocus) shell.toolSwitch.focus();
+    updateIdle();
   }
 
   function buildMenu(menu: HTMLElement): void {
@@ -2352,7 +2853,20 @@ svg {
     toolbar.setAttribute("role", "toolbar");
     const menu = document.createElement("div");
     buildMenu(menu);
-    chrome.append(toast, menu, toolbar);
+    const hint = document.createElement("div");
+    hint.className = "hint";
+    hint.hidden = true;
+    hint.setAttribute("aria-hidden", "true");
+    const announcer = document.createElement("div");
+    announcer.className = "helper";
+    announcer.setAttribute("role", "status");
+    const keys = document.createElement("div");
+    buildKeys(
+      keys,
+      button("Close shortcuts (Esc)", icons.close, () => toggleKeys(false)),
+    );
+    chrome.append(toast, keys, menu, hint, toolbar);
+    ui.append(announcer);
 
     const panel = document.createElement("aside");
     panel.className = "panel";
@@ -2364,12 +2878,23 @@ svg {
     panelTitle.textContent = "Notes";
     const panelCount = document.createElement("span");
     panelCount.className = "panel-count";
-    const panelClose = button("Close notes (H)", icons.close, toggleNotes);
+    const panelClose = button("Close notes (B)", icons.close, toggleNotes);
     panelHead.append(panelTitle, panelCount, panelClose);
     const panelList = document.createElement("div");
     panelList.className = "panel-list";
-    panel.append(panelHead, panelList);
-    // A follow held back while the reader was in the panel happens on leaving.
+    const moreButton = (direction: "before" | "after") => {
+      const control = document.createElement("button");
+      control.type = "button";
+      control.className = `more more-${direction}`;
+      control.hidden = true;
+      control.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${icons.chevron}</svg><span></span>`;
+      control.addEventListener("click", () => goToMore(control));
+      return control;
+    };
+    const moreBefore = moreButton("before");
+    const moreAfter = moreButton("after");
+    panel.append(panelHead, moreBefore, panelList, moreAfter);
+    // A change held back while the pointer was over the panel happens on leaving.
     panel.addEventListener("pointerleave", () => scheduleFollow());
     ui.append(layers, picker, hoverBox, panel, chrome);
     shadow.append(style, ui);
@@ -2387,7 +2912,15 @@ svg {
       hoverLabel,
       toolbar,
       toast,
+      announcer,
+      hint,
+      keys,
+      keysButton: button("Keyboard shortcuts (?)", icons.keys, () =>
+        toggleKeys(shell?.keys.hidden ?? false, true),
+      ),
       panel,
+      moreBefore,
+      moreAfter,
       panelList,
       panelCount,
       panelClose,
@@ -2404,7 +2937,7 @@ svg {
         if (shell?.menu.hidden) openMenu();
         else closeMenu(true);
       }),
-      visibilityButton: button("Notes panel (H)", icons.panel, toggleNotes),
+      visibilityButton: button("Notes panel (B)", icons.panel, toggleNotes),
       exportButtons: [
         button("Copy notes (C)", icons.copy, copyNotes),
         button("Download notes (D)", icons.download, downloadNotes),
@@ -2424,6 +2957,17 @@ svg {
     shell.toolSwitch.className = "tool-switch";
     shell.toolSwitch.setAttribute("aria-haspopup", "menu");
     shell.toolSwitch.setAttribute("aria-expanded", "false");
+    shell.keysButton.classList.add("keys-button");
+    shell.keysButton.setAttribute("aria-haspopup", "dialog");
+    shell.keysButton.setAttribute("aria-controls", keys.id);
+    shell.keysButton.setAttribute("aria-expanded", "false");
+    // Editing a note keeps a presentation's toolbar in view.
+    shadow.addEventListener("focusin", () => updateIdle());
+    shadow.addEventListener("focusout", () => {
+      window.setTimeout(updateIdle);
+      // A group kept listed while it held focus may go now.
+      scheduleFollow();
+    });
 
     window.addEventListener("resize", () => {
       // Its button may be hidden at the new width.
@@ -2470,6 +3014,11 @@ svg {
       const path = event.composedPath();
       if (!path.includes(menu) && !path.includes(shell?.toolSwitch as EventTarget))
         closeMenu(false);
+      if (!path.includes(keys) && !path.includes(shell?.keysButton as EventTarget)) {
+        toggleKeys(false);
+      }
+      // A click lets go of the note Shift+J or Shift+K went to.
+      if (!placed.some((item) => path.includes(item.element))) clearCurrentNote();
     });
     // The text tool attaches a note once the reader lets go of a selection.
     document.addEventListener("pointerup", (event) => {
@@ -2665,6 +3214,36 @@ svg {
       scheduleFrame();
     });
     listen(document, "focusin", guardFocus);
+    // The wheel turns pages, one per turn of the wheel: steps add up, and a
+    // touchpad's coasting after a page turn turns no more pages. Scrolling
+    // inside a report element that can still scroll, the panel, or the
+    // toolbar keeps its own meaning, and Shift+wheel walks the element tool.
+    let wheelTotal = 0;
+    let wheelLast = 0;
+    let coastUntil = 0;
+    listen(document, "wheel", (event) => {
+      if (!(event instanceof WheelEvent) || !presentation || !shell) return;
+      if (event.ctrlKey || event.metaKey || event.shiftKey || event.deltaY === 0) return;
+      const path = event.composedPath();
+      if (path.includes(shell.panel) || path.includes(shell.toolbar) || path.includes(shell.keys)) {
+        return;
+      }
+      const delta =
+        event.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? event.deltaY : event.deltaY * 40;
+      if (canScroll(path, delta)) return;
+      const now = event.timeStamp;
+      if (now < coastUntil) {
+        coastUntil = now + 180;
+        return;
+      }
+      if (now - wheelLast > 240 || Math.sign(delta) !== Math.sign(wheelTotal)) wheelTotal = 0;
+      wheelLast = now;
+      wheelTotal += delta;
+      if (Math.abs(wheelTotal) < 40) return;
+      go(wheelTotal > 0 ? 1 : -1);
+      wheelTotal = 0;
+      coastUntil = now + 180;
+    });
 
     const fromToolbar = ui.shadow.activeElement === ui.presentButton;
     renderToolbar();
@@ -2673,7 +3252,7 @@ svg {
     wake();
     if (!hintShown) {
       hintShown = true;
-      showToast("J and K or the arrow keys turn pages. N, T, or E adds a note. Esc exits.", 3200);
+      showToast("J, K, the arrow keys, or the wheel turn pages. ? lists every key.", 3600);
     }
   }
 
@@ -2716,6 +3295,24 @@ svg {
         : (toolbarControls[0] ?? ring[0]);
     if (next) next.focus();
     else if (target instanceof HTMLElement) target.blur();
+  }
+
+  /** Whether a report element on the wheel's path can still scroll that way. */
+  function canScroll(path: EventTarget[], delta: number): boolean {
+    for (const target of path) {
+      if (!(target instanceof Element) || target === document.documentElement) break;
+      if (target === document.body) break;
+      if (target.scrollHeight <= target.clientHeight + 1) continue;
+      if (!/auto|scroll/.test(getComputedStyle(target).overflowY)) continue;
+      if (
+        delta < 0
+          ? target.scrollTop > 0
+          : target.scrollTop + target.clientHeight < target.scrollHeight - 1
+      ) {
+        return true;
+      }
+    }
+    return false;
   }
 
   function go(delta: number): void {
@@ -2822,6 +3419,23 @@ svg {
     const onOwnButton = origin instanceof HTMLButtonElement && ui.shadow.contains(origin);
     if (onOwnButton && (key === " " || key === "Enter")) return;
 
+    if (key === "Escape" && !ui.keys.hidden) {
+      event.preventDefault();
+      toggleKeys(false);
+      return;
+    }
+    // Esc lets go of a lit note before it exits a presentation.
+    if (key === "Escape" && currentNoteId !== null && !tool) {
+      event.preventDefault();
+      clearCurrentNote();
+      return;
+    }
+    if (event.shiftKey && (key === "j" || key === "k")) {
+      event.preventDefault();
+      stepNote(key === "j" ? 1 : -1);
+      return;
+    }
+
     if (tool === "element" && picked) {
       const pick = picked;
       const moves: Record<string, () => void> = {
@@ -2845,7 +3459,8 @@ svg {
       e: () => toggleTool("element"),
       j: () => turnPage(1),
       k: () => turnPage(-1),
-      h: toggleNotes,
+      b: toggleNotes,
+      "?": () => toggleKeys(),
       c: copyNotes,
       d: downloadNotes,
     };

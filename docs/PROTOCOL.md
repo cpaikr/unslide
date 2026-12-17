@@ -85,12 +85,15 @@ behave as without it. The viewer does not change the page model above.
   shows the toolbar over the scrolling document (document mode).
 - Once started, the viewer handles these keys outside form fields and
   without Ctrl, Meta, or Alt, unless a report handler already called
-  `preventDefault`: `N`, `V`, `T`, `E`, `J`, `K`, `H`, `C`, and `D` in both
-  modes, `P` in document mode, and Esc, which leaves an active note tool
-  before it exits presentation mode. While the element tool points at an
-  element it also takes Enter, Shift with Up or Down, and Shift with the
-  wheel. Other keys, including arrows and Space, and the plain wheel keep
-  their native scrolling in document mode.
+  `preventDefault`: `N`, `V`, `T`, `E`, `J`, `K`, Shift with `J` or `K`, `B`,
+  `?`, `C`, and `D` in both modes, `P` in document mode, and Esc, which closes
+  the key list, then leaves an active note tool, then lets go of a note lit by
+  Shift with `J` or `K`, then exits presentation mode.
+  While the element tool points at an element it also takes Enter, Shift with
+  Up or Down, and Shift with the wheel. Other keys, including arrows and
+  Space, and the plain wheel keep their native scrolling in document mode;
+  while presenting, the plain wheel turns pages unless it is over the viewer's
+  panel or toolbar or inside a report element that can still scroll.
 - Ctrl+S (Cmd+S on macOS) saves notes into the file, also while typing a note.
   In document mode it does so only where the browser offers a file picker;
   elsewhere it stays the browser's own shortcut.
