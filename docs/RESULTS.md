@@ -291,6 +291,10 @@ type CommandResult =
           anchor: string;
           createdAt: string;
           updatedAt: string;
+          // absent for a note placed at a point; see the protocol's note targets
+          target?:
+            | { kind: "text"; quote: string; prefix: string; suffix: string }
+            | { kind: "element"; selector: string };
         }>;
       }>;
     }

@@ -173,31 +173,48 @@ that ID unchanged, and give independent reports different IDs:
 </body>
 ```
 
-Open the HTML file in Chrome and press `P`, or open it with `#present` or
-`#present=<page-id>` appended to the URL. The viewer shows one page at a time,
-scaled to the window, and keeps the page in the URL so a reload returns to it.
+Open the HTML file in Chrome and move the mouse or press a key: a toolbar
+appears at the bottom of the window while you scroll the report. Press `P` to
+present, or open the file with `#present` or `#present=<page-id>` appended to
+the URL. Presentation mode shows one page at a time, scaled to the window, and
+keeps the page in the URL so a reload returns to it.
 
-| Key                           | Action                                |
-| ----------------------------- | ------------------------------------- |
-| `P`                           | Present, starting at the visible page |
-| Right, Down, PageDown, Space  | Next page                             |
-| Left, Up, PageUp, Shift+Space | Previous page                         |
-| Home, End                     | First, last page                      |
-| `F`                           | Toggle full screen                    |
-| `N`, or double-click the page | Add a note                            |
-| `C`                           | Copy all notes as text                |
-| `D`                           | Download all notes as JSON            |
-| Ctrl+S                        | Save all notes in the HTML file       |
-| Esc                           | Finish editing a note, then exit      |
+| Key    | Action                                                             |
+| ------ | ------------------------------------------------------------------ |
+| `P`    | Present, starting at the visible page                              |
+| `N`    | Add a note on the selected text, or mid-page                       |
+| `T`    | Text tool: select text to attach a note to it                      |
+| `E`    | Element tool: click a report element to note it                    |
+| `H`    | Hide or show notes                                                 |
+| `C`    | Copy all notes as text                                             |
+| `D`    | Download all notes as JSON                                         |
+| Ctrl+S | Save all notes in the HTML file                                    |
+| Esc    | Finish editing a note, then leave the tool, then exit presentation |
 
-The toolbar at the bottom offers the same actions. Notes are typed text placed
-on the current page; click one to edit it, and use its delete button or clear
-its text to remove it. Notes cannot be moved: delete and place again. While a
-note is being edited, keys type into it instead of navigating.
+While presenting:
 
-Each note records a short snippet of the report text under it, so a copied
-note such as `- near "Net revenue": check against plan` says what it refers
-to. Copy lists notes by page in document order, headed by page number and ID.
+| Key                           | Action                   |
+| ----------------------------- | ------------------------ |
+| Right, Down, PageDown, Space  | Next page                |
+| Left, Up, PageUp, Shift+Space | Previous page            |
+| Home, End                     | First, last page         |
+| `F`                           | Toggle full screen       |
+| Double-click the page         | Add a note at that point |
+
+The toolbar offers the same actions. With the text tool on, drag over report
+text within one page and let go: the text is highlighted and a note opens
+beside it. With the element tool on, the element under the pointer is outlined
+and named; Shift+Up and Shift+Down move to its parent or first child, and a
+click or Enter attaches a note. Report links do not react while the element
+tool is on. Click a note to edit it, and use its delete button or clear its
+text to remove it. Notes cannot be moved: delete and place again. While a note
+is being edited, keys type into it instead of navigating.
+
+A note on text or an element is drawn at that text or element, also after a
+rebuild that keeps it; if it is gone, the note stays where it was without a
+highlight. Each note records a short snippet of the report text it is on, so
+a copied note such as `- on "Net revenue": check against plan` says what it
+refers to. Copy lists notes by page in document order, headed by page number and ID.
 Download saves the same notes in the JSON format defined by the
 [artifact protocol](docs/PROTOCOL.md#notes-format-v1).
 
@@ -206,7 +223,7 @@ page ID, so they survive reloads and a rebuild that keeps both IDs. Changing
 the document ID detaches every note; renaming or removing a page moves its
 notes to an "unmatched page" group in copies and downloads. Saved notes stay in
 that browser profile and disappear if its site data is cleared; copy or
-download them to keep or share them. Several tabs can present the same report:
+download them to keep or share them. Several tabs can open the same report:
 each save merges by note, so notes added or deleted in another tab survive.
 
 Ctrl+S puts the notes in the HTML file itself, so one file carries the report

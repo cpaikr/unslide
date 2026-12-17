@@ -56,6 +56,23 @@ block in the file's own text. The second stage was to wait until the first had
 been used in real meetings and a single portable file was still wanted; on
 2026-12-14 the user chose to build it without waiting.
 
+Amendment, 2026-12-17: after using both stages, the user asked to note
+specific text or elements and to take notes without presenting. The viewer now
+starts on the reader's first trusted input, not only on `P`, and shows its
+toolbar over the scrolling document. Notes may carry a target: text the reader
+selects, or an element that a picking tool detects under the pointer in the
+manner of impeccable's live mode. Targets are an optional field of notes
+format v1 beside the required point, so an older reader keeps such notes at
+their point. Capture and export send no input, so they still never start the
+viewer. [Viewer note targets](../../plans/viewer-note-targets.md) holds the
+detailed decisions.
+
+Starting on any input was chosen over a separate key for document mode: a
+reader who opens the file expects the toolbar without learning a key first,
+and capture's lack of input keeps D3's boundary for artifacts. Keeping the
+target beside the point, rather than replacing it, keeps the format at
+version 1 and gives every note a place when its target is gone.
+
 Copies of the notes in the file and in browser storage combine by note ID: the
 newest update wins, and recorded deletion times keep an older copy from
 bringing a note back. Asking the reader to resolve differences was rejected

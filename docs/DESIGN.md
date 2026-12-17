@@ -33,18 +33,18 @@ report while the [CLI workflow reference](CLI.md) explains lifecycle freshness.
 
 ## Vocabulary
 
-| Term                | Meaning                                                                                        |
-| ------------------- | ---------------------------------------------------------------------------------------------- |
-| Report              | User-owned source and data that produce a complete ordered document                            |
-| Page                | An explicitly composed capturable region and, for supported PDF export, one printed sheet      |
-| Page marker         | A nonvisual protocol attribute that gives a page a stable unique identity and observable order |
-| Repeated material   | Any report-owned structure reused across pages, such as a label, logo, or number               |
-| HTML artifact       | The canonical standalone delivery output                                                       |
-| PDF artifact        | A delivery output printed from canonical HTML, not a second renderer                           |
-| Inspection artifact | A disposable image rendered from the HTML or PDF target being judged                           |
-| Recipe              | Optional editable visual source; never a runtime requirement                                   |
-| Viewer              | Optional report-placed component that presents pages one at a time on screen                   |
-| Annotation          | A typed note a reader attaches to a page in the viewer, kept as nonvisual JSON                 |
+| Term                | Meaning                                                                                          |
+| ------------------- | ------------------------------------------------------------------------------------------------ |
+| Report              | User-owned source and data that produce a complete ordered document                              |
+| Page                | An explicitly composed capturable region and, for supported PDF export, one printed sheet        |
+| Page marker         | A nonvisual protocol attribute that gives a page a stable unique identity and observable order   |
+| Repeated material   | Any report-owned structure reused across pages, such as a label, logo, or number                 |
+| HTML artifact       | The canonical standalone delivery output                                                         |
+| PDF artifact        | A delivery output printed from canonical HTML, not a second renderer                             |
+| Inspection artifact | A disposable image rendered from the HTML or PDF target being judged                             |
+| Recipe              | Optional editable visual source; never a runtime requirement                                     |
+| Viewer              | Optional report-placed component that presents pages one at a time on screen                     |
+| Annotation          | A typed note a reader attaches to a page, text, or element in the viewer, kept as nonvisual JSON |
 
 These terms describe behavior, not required React components, classes, or DOM
 structure.
@@ -132,11 +132,17 @@ and deferred PDF features belong to the [support contract](SUPPORT.md).
 ## Presentation Viewer
 
 A report may place the packaged viewer component in its document, and
-scaffolds include it by default. The viewer stays inactive until the reader
-presses its key or opens its URL fragment, then shows one marked page at a
-time scaled to the screen, navigates by keyboard, and lets the reader place,
-edit, and delete typed notes. Each note records a text snippet from the
-element under it. Notes autosave in browser storage under a report-supplied
+scaffolds include it by default. The viewer stays dormant until the reader's
+first input or its URL fragment, then shows a toolbar over the scrolling
+document. From there the reader opens presentation mode, which shows one
+marked page at a time scaled to the screen and navigates by keyboard. In
+either mode the reader places, edits, and deletes typed notes: at a point, on
+text they select, or on a report element that a picking tool detects and
+names as the pointer moves, following the live mode of
+[impeccable](https://impeccable.style/). A note on text or an element
+highlights or outlines it and finds it again after a rebuild that keeps it;
+otherwise the note stays at its point. Each note also records a text snippet
+from what it is on. Notes autosave in browser storage under a report-supplied
 document ID and the page ID, so they survive a rebuild that keeps both IDs.
 Changing the document ID detaches existing notes; notes of a renamed or removed
 page are kept as unmatched. The reader copies all notes to the clipboard as
@@ -145,9 +151,10 @@ An explicit save writes the notes into the HTML file, so one file carries the
 report and its notes; a rebuild produces a file without them.
 
 The viewer never restyles report pages outside presentation mode, and report
-styles do not reach the viewer's shadow root. While presenting it transforms
-only the current page, which requires page ancestors without transforms,
-overflow clipping, or stacking contexts. Viewer UI and notes are screen-only,
+styles do not reach the viewer's shadow root; note highlights and outlines are
+drawn in that shadow root over the page, never in report markup. While
+presenting it transforms only the current page, which requires page ancestors
+without transforms, overflow clipping, or stacking contexts. Viewer UI and notes are screen-only,
 so capture and PDF export are the same with or without it. The
 [artifact protocol](PROTOCOL.md#presentation-viewer) owns the fragment,
 layout constraint, and notes format;
