@@ -16,8 +16,13 @@ read the notes from that file without a browser.
   [`docs/PROTOCOL.md`](../docs/PROTOCOL.md#notes-format-v1).
 - Started on 2026-12-14 by user decision, without the meeting evidence this plan
   first asked for.
-- Scope items 1 to 6 are implemented: `src/unslide/notes.ts`, the viewer, and
-  `unslide notes`, with the protocol and reader docs.
+- This plan is complete. Scope items 1 to 6 are merged to `main`
+  ([#31](https://github.com/cpaikr/unslide/pull/31)) and not yet released:
+  `src/unslide/notes.ts`, the viewer, and `unslide notes`, with the protocol
+  and reader docs.
+- The manual check passed in desktop Chrome on Windows on 2026-12-17: a note
+  added in presentation mode was saved into the report file through the real
+  picker and permission prompt.
 - The spike showed that Chromium gives a `file://` report a real file handle and
   asks for write access. That prompt and the picker need a person, so automated
   tests replace them with a stand-in that reads and writes real files.
@@ -74,4 +79,4 @@ None.
 
 ## Next action
 
-Run the manual check above in desktop Chrome, then close this plan.
+None; the plan is closed.
