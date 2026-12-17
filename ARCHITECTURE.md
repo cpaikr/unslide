@@ -29,18 +29,18 @@ inspection evidence.
 
 ## Component and Code Map
 
-| Area                    | Start here                                                                                                                                                                 | Responsibility                                                                                                                                                    |
-| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| CLI and project model   | `src/cli.ts`, `src/unslide/config.ts`, `src/unslide/init.ts`                                                                                                               | Command grammar, project discovery, safe configuration, scaffolding, and public result shaping                                                                    |
-| React authoring         | `src/unslide/react.ts`, `src/unslide/assets.ts`, `src/unslide/build.ts`, `src/unslide/render.tsx`                                                                          | Minimal public authoring entry, explicit asset inlining, TSX evaluation, standalone serialization, and atomic HTML publication                                    |
-| Presentation viewer     | `src/unslide/viewer.ts`, `src/unslide/notes.ts`, `src/unslide/embedded-notes.ts`, `src/unslide/react.ts`                                                                   | Optional report-placed inline script: presentation mode, notes, browser-storage autosave, copy, download, and in-file save; `unslide notes` reads the saved block |
-| Artifact validation     | `src/unslide/protocol.ts`, `src/unslide/inspect.ts`                                                                                                                        | Versioned page markers and bounded static readiness, independent of React                                                                                         |
-| Browser capture         | `src/unslide/browser.ts`, `src/unslide/capture.ts`                                                                                                                         | Isolated Chromium lifecycle, browser diagnostics, and marked-element screenshots                                                                                  |
-| PDF delivery            | `src/unslide/pdf.ts`, `src/unslide/pdf-inspection.ts`                                                                                                                      | Chromium printing, PDF validation, and PDF.js/Node-canvas rasterization of the actual PDF                                                                         |
-| Runtime and publication | `src/unslide/runtime.ts`, `src/unslide/failures.ts`, `src/unslide/lifecycle.ts`, `src/unslide/logging.ts`, `src/unslide/file-publication.ts`, `src/unslide/page-images.ts` | Internal Effect services, typed failures, scoped cleanup, opt-in diagnostics, and transactional file/page-image replacement                                       |
-| Review composition      | `src/unslide/review.ts`, `src/unslide/review-manifest.ts`                                                                                                                  | Fresh lifecycle composition, focused evidence, all-report continuation, and last-successful-review manifests                                                      |
-| Proof reports           | `src/spike/`, `src/reports/operating-review/`                                                                                                                              | Unrelated report-owned visual systems exercising the same nonvisual lifecycle                                                                                     |
-| Verification            | `tests/*.test.tsx`, `tests/fixtures/`                                                                                                                                      | Public CLI, protocol, publication, PDF, workflow, and clean-consumer contracts                                                                                    |
+| Area                    | Start here                                                                                                                                                                 | Responsibility                                                                                                                                                                                                    |
+| ----------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| CLI and project model   | `src/cli.ts`, `src/unslide/config.ts`, `src/unslide/init.ts`                                                                                                               | Command grammar, project discovery, safe configuration, scaffolding, and public result shaping                                                                                                                    |
+| React authoring         | `src/unslide/react.ts`, `src/unslide/assets.ts`, `src/unslide/build.ts`, `src/unslide/render.tsx`                                                                          | Minimal public authoring entry, explicit asset inlining, TSX evaluation, standalone serialization, and atomic HTML publication                                                                                    |
+| Presentation viewer     | `src/unslide/viewer.ts`, `src/unslide/targets.ts`, `src/unslide/notes.ts`, `src/unslide/embedded-notes.ts`, `src/unslide/react.ts`                                         | Optional report-placed inline script: document-mode toolbar, presentation mode, point, text, and element notes, browser-storage autosave, copy, download, and in-file save; `unslide notes` reads the saved block |
+| Artifact validation     | `src/unslide/protocol.ts`, `src/unslide/inspect.ts`                                                                                                                        | Versioned page markers and bounded static readiness, independent of React                                                                                                                                         |
+| Browser capture         | `src/unslide/browser.ts`, `src/unslide/capture.ts`                                                                                                                         | Isolated Chromium lifecycle, browser diagnostics, and marked-element screenshots                                                                                                                                  |
+| PDF delivery            | `src/unslide/pdf.ts`, `src/unslide/pdf-inspection.ts`                                                                                                                      | Chromium printing, PDF validation, and PDF.js/Node-canvas rasterization of the actual PDF                                                                                                                         |
+| Runtime and publication | `src/unslide/runtime.ts`, `src/unslide/failures.ts`, `src/unslide/lifecycle.ts`, `src/unslide/logging.ts`, `src/unslide/file-publication.ts`, `src/unslide/page-images.ts` | Internal Effect services, typed failures, scoped cleanup, opt-in diagnostics, and transactional file/page-image replacement                                                                                       |
+| Review composition      | `src/unslide/review.ts`, `src/unslide/review-manifest.ts`                                                                                                                  | Fresh lifecycle composition, focused evidence, all-report continuation, and last-successful-review manifests                                                                                                      |
+| Proof reports           | `src/spike/`, `src/reports/operating-review/`                                                                                                                              | Unrelated report-owned visual systems exercising the same nonvisual lifecycle                                                                                                                                     |
+| Verification            | `tests/*.test.tsx`, `tests/fixtures/`                                                                                                                                      | Public CLI, protocol, publication, PDF, workflow, and clean-consumer contracts                                                                                                                                    |
 
 The typed command/result boundary serves `report`, `add`, artifact
 capture/export, and review composition. Review remains orchestration over the
@@ -85,9 +85,16 @@ function like any other module, and the script wrapper supplies an identity
 `__name` helper because esbuild-based loaders such as `tsx` may insert calls to
 it. The function therefore must not reference imports or module scope.
 
-On activation the viewer appends a shadow-root host to `<body>` for its
-backdrop, toolbar, and notes, locks root scrolling, and transforms only the
-current page above the backdrop; pages are never moved in the DOM. This
+On the reader's first trusted input the viewer appends a shadow-root host to
+`<html>`, after `<body>` so report selectors such as `:last-child` keep
+matching, for its toolbar, note layers, and element picker. A pointer move
+counts as input only once its position changes, because browsers send moves
+at a resting pointer on load and after layout changes. Note layers sit over
+each page in document coordinates and are measured again on resize, load,
+font loading, and scrolling inside report elements; marks are placed as fractions of the page box,
+so the same code serves the scaled presented page. Presentation mode adds a
+backdrop, locks root scrolling, and transforms only the current page above the
+backdrop; pages are never moved in the DOM. This
 requires page ancestors without transforms, overflow clipping, or stacking
 contexts, which the [protocol](docs/PROTOCOL.md#layout-constraint) states and
 the viewer reports through `console.warn`. Notes are a versioned JSON object
@@ -97,7 +104,10 @@ In-file save splices the notes block into the chosen file's own bytes rather
 than serializing the live document. `src/unslide/notes.ts` owns finding and
 parsing the block; the viewer receives those two functions serialized beside
 `viewerClient`, and `unslide notes` calls them in Node, so both read the format
-the same way. They follow the same rule against module-scope references.
+the same way. `src/unslide/targets.ts` holds the browser functions that
+capture, find, and draw note targets and detect the element under the pointer;
+they are serialized the same way, so tests can reach them as module exports.
+All of them follow the same rule against module-scope references.
 
 ## CLI and Runtime Boundary
 
@@ -148,10 +158,11 @@ when possible, and retains recovery staging when rollback cannot finish.
 - Runtime modules inject no document shell, CSS reset, page geometry, wrapper,
   chrome, numbering, typography, or design token. The optional viewer is
   present only when report source places it.
-- The viewer adds nothing to the document until the reader presses its key or
-  opens its URL fragment, so capture and PDF export never activate it; its UI
-  and notes are screen-only, and leaving presentation mode restores every
-  inline style it changed.
+- The viewer adds nothing to the document until the reader's first trusted
+  input or its URL fragment, so capture and PDF export never activate it; its
+  UI and notes are screen-only, it never adds report markup or styles outside
+  presentation mode, and leaving presentation mode restores every inline style
+  it changed.
 - Every artifact page has one stable unique marker and is discovered in DOM
   order.
 - Protocol validation observes identity and static readiness; it does not judge

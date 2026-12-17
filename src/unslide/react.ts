@@ -20,8 +20,9 @@ export interface PresentationViewerProps {
 
 /**
  * Optional presentation viewer. Place it inside `<body>`; it renders one inline
- * script that stays inactive until the reader presses P or opens the
- * `#present` URL fragment, and it never changes print, capture, or PDF output.
+ * script that stays dormant until the reader's first input or the `#present`
+ * URL fragment, then offers notes on the document and presentation mode. It
+ * never changes print, capture, or PDF output.
  */
 export function PresentationViewer({ documentId }: PresentationViewerProps): ReactElement {
   if (typeof documentId !== "string" || documentId.trim() === "") {

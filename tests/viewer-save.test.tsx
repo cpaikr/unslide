@@ -591,6 +591,31 @@ test("notes parsing reports what it cannot keep", () => {
     parsed.pages.get("one")?.map(({ id }) => id),
     ["kept"],
   );
+
+  // A target that does not hold is dropped; its note stays at its point.
+  const targeted = (target: unknown) => {
+    const result = parse({ pages: { one: [{ ...note, id: "n", x: 0.4, y: 0.6, target }] } });
+    assert.ok(result.kind === "notes");
+    const [kept] = result.pages.get("one") ?? [];
+    assert.ok(kept, "the note is kept");
+    assert.deepEqual([kept.x, kept.y], [0.4, 0.6]);
+    return { dropped: result.dropped, target: kept.target };
+  };
+  const text = { kind: "text", quote: "grew", prefix: "Net ", suffix: " in" };
+  assert.deepEqual(targeted({ ...text, extra: 1 }), { dropped: 0, target: text });
+  const element = { kind: "element", selector: ":scope > div:nth-child(2) > svg:nth-child(1)" };
+  assert.deepEqual(targeted(element), { dropped: 0, target: element });
+  for (const invalid of [
+    "text",
+    { kind: "text", quote: "", prefix: "", suffix: "" },
+    { kind: "text", quote: " \n ", prefix: "", suffix: "" },
+    { kind: "text", quote: "q", prefix: 1, suffix: "" },
+    { kind: "element", selector: "div > p" },
+    { kind: "element", selector: ":scope > div:nth-child(1), body" },
+    { kind: "shape" },
+  ]) {
+    assert.deepEqual(targeted(invalid), { dropped: 1, target: undefined }, JSON.stringify(invalid));
+  }
 });
 
 test("without the file picker the reader is told to copy or download", async () => {
@@ -607,24 +632,47 @@ test("without the file picker the reader is told to copy or download", async () 
   });
 });
 
-test("Ctrl+S is the report's own outside presentation mode", async () => {
+test("Ctrl+S is the report's own until the reader uses the page", async () => {
   await scenario(async (browser, directory) => {
     const path = await writeReport(resolve(directory, "report.html"));
     const { page, picker } = await open(browser, path, { fragment: "" });
-    const prevented = await page.evaluate(
-      () =>
-        !document.body.dispatchEvent(
-          new KeyboardEvent("keydown", {
-            key: "s",
-            code: "KeyS",
-            ctrlKey: true,
-            bubbles: true,
-            cancelable: true,
-          }),
-        ),
-    );
-    assert.equal(prevented, false);
+    const dispatchSave = () =>
+      page.evaluate(
+        () =>
+          !document.body.dispatchEvent(
+            new KeyboardEvent("keydown", {
+              key: "s",
+              code: "KeyS",
+              ctrlKey: true,
+              bubbles: true,
+              cancelable: true,
+            }),
+          ),
+      );
+    // A key from script is not the reader's, so the viewer stays dormant.
+    assert.equal(await dispatchSave(), false);
     assert.equal(picker.picks, 0);
+    assert.equal(await page.evaluate(() => document.querySelector("unslide-viewer")), null);
+
+    await page.mouse.move(20, 20);
+    await page.mouse.move(24, 22);
+    // A note on selected text keeps its target in the file and in unslide notes.
+    await page.evaluate(() => {
+      const range = document.createRange();
+      range.selectNodeContents(document.querySelector('[data-unslide-page="two"] p')!);
+      getSelection()!.removeAllRanges();
+      getSelection()!.addRange(range);
+    });
+    await addNote(page, "in the document");
+    await save(page, /^Saved 1 note/);
+    assert.equal(picker.picks, 1);
+    assert.deepEqual(await texts(path), ["in the document"]);
+    const target = { kind: "text", quote: "Second page", prefix: "", suffix: "" };
+    assert.deepEqual((await embedded(path)).pages.two?.[0]?.target, target);
+    assert.deepEqual(
+      (await runUnslide(readEmbeddedNotes(path))).pages[0]?.notes[0]?.target,
+      target,
+    );
   });
 });
 

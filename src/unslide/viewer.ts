@@ -4,13 +4,30 @@
  * `viewerClient` is serialized with `Function.prototype.toString` and runs in
  * the reader's browser, so it must stay self-contained: no imports, no
  * references to module scope, and its styles inside it. The notes-format
- * functions it shares with the CLI are serialized too and passed in. Type
- * declarations are erased and may be shared. Nothing here touches the document until the reader
- * activates presentation mode; see docs/PROTOCOL.md for the reader-facing
- * contract and the notes format.
+ * functions it shares with the CLI, and the note-target functions in
+ * targets.ts, are serialized too and passed in. Type
+ * declarations are erased and may be shared. Nothing here touches the
+ * document until the reader's first pointer, key, or touch input, or the
+ * presentation fragment; see docs/PROTOCOL.md for the reader-facing contract
+ * and the notes format.
  */
 
-import { findNotesBlock, parseNotes, type ViewerNote, type ViewerNotesFile } from "./notes.js";
+import {
+  findNotesBlock,
+  parseNotes,
+  type NoteTarget,
+  type ViewerNote,
+  type ViewerNotesFile,
+} from "./notes.js";
+import {
+  detectElement,
+  elementPath,
+  findElement,
+  findQuote,
+  pageText,
+  quoteRange,
+  textRects,
+} from "./targets.js";
 
 export interface ViewerConfig {
   readonly documentId: string;
@@ -42,6 +59,17 @@ function asciiOnly(source: string): string {
 
 /** Returns the complete inline script text for one viewer instance. */
 export function viewerScript(config: ViewerConfig): string {
+  const helpers = [
+    findNotesBlock,
+    parseNotes,
+    pageText,
+    quoteRange,
+    findQuote,
+    textRects,
+    elementPath,
+    findElement,
+    detectElement,
+  ];
   // tsx and other esbuild-based loaders may compile with keepNames, which
   // inserts calls to a module-level `__name` helper into function bodies. The
   // serialized function has no module scope, so the wrapper supplies an
@@ -52,14 +80,22 @@ export function viewerScript(config: ViewerConfig): string {
   const configJson = JSON.stringify({ documentId: config.documentId }).replace(/</g, "\\u003c");
   return asciiOnly(
     escapeInlineScript(
-      `(() => {\nconst __name = (target) => target;\n(${viewerClient.toString()})(${configJson}, { findNotesBlock: ${findNotesBlock.toString()}, parseNotes: ${parseNotes.toString()} });\n})();`,
+      `(() => {\nconst __name = (target) => target;\n(${viewerClient.toString()})(${configJson}, { ${helpers.map((helper) => `${helper.name}: ${helper.toString()}`).join(", ")} });\n})();`,
     ),
   );
 }
 
+/** Functions shared with Node code, serialized into the script and passed in. */
 interface NotesFormat {
   readonly findNotesBlock: typeof findNotesBlock;
   readonly parseNotes: typeof parseNotes;
+  readonly pageText: typeof pageText;
+  readonly quoteRange: typeof quoteRange;
+  readonly findQuote: typeof findQuote;
+  readonly textRects: typeof textRects;
+  readonly elementPath: typeof elementPath;
+  readonly findElement: typeof findElement;
+  readonly detectElement: typeof detectElement;
 }
 
 export function viewerClient(config: ViewerConfig, format: NotesFormat): void {
@@ -94,26 +130,66 @@ export function viewerClient(config: ViewerConfig, format: NotesFormat): void {
   interface Presentation {
     pages: HTMLElement[];
     index: number;
-    host: HTMLElement;
-    shadow: ShadowRoot;
-    notesLayer: HTMLElement;
-    toolbar: HTMLElement;
+    backdrop: HTMLElement;
     counter: HTMLElement;
     prevButton: HTMLButtonElement;
     nextButton: HTMLButtonElement;
     fullscreenButton: HTMLButtonElement;
-    toast: HTMLElement;
+    exitButton: HTMLButtonElement;
     rootStyle: string | null;
     pageStyle: string | null;
     priorHash: string;
     enteredFullscreen: boolean;
-    idleTimer: number | undefined;
-    toastTimer: number | undefined;
-    frame: number | undefined;
     teardown: Array<() => void>;
   }
 
-  let state: Presentation | null = null;
+  /** The viewer's UI, added on the reader's first input and kept until the page closes. */
+  interface Shell {
+    host: HTMLElement;
+    shadow: ShadowRoot;
+    ui: HTMLElement;
+    layers: HTMLElement;
+    picker: HTMLElement;
+    hoverBox: HTMLElement;
+    hoverLabel: HTMLElement;
+    toolbar: HTMLElement;
+    toast: HTMLElement;
+    presentButton: HTMLButtonElement;
+    noteButton: HTMLButtonElement;
+    textButton: HTMLButtonElement;
+    elementButton: HTMLButtonElement;
+    visibilityButton: HTMLButtonElement;
+    exportButtons: HTMLButtonElement[];
+    idleTimer: number | undefined;
+    toastTimer: number | undefined;
+    frame: number | undefined;
+  }
+
+  /** A shown note and its target as found in the page, once per render. */
+  interface Placed {
+    note: ViewerNote;
+    page: HTMLElement;
+    element: HTMLElement;
+    marks: HTMLElement;
+    range: Range | null;
+    target: Element | null;
+  }
+
+  type Tool = "text" | "element";
+
+  let shell: Shell | null = null;
+  let presentation: Presentation | null = null;
+  let tool: Tool | null = null;
+  let notesHidden = false;
+  let placed: Placed[] = [];
+  // Overlay layers by page, positioned over each page box.
+  const pageLayers = new Map<HTMLElement, HTMLElement>();
+  // What the element tool points at; the page itself means a point note.
+  let picked: { page: HTMLElement; element: Element } | null = null;
+  // Where the pointer was when the keys last walked the pick, which holds
+  // until the pointer moves away, so a click takes the walked-to element.
+  let walkedFrom: { x: number; y: number } | null = null;
+  let pointer: { x: number; y: number } | null = null;
   // Page IDs are arbitrary strings such as "constructor" or "__proto__", so
   // notes live in a Map and exported objects have no prototype.
   let notes = new Map<string, ViewerNote[]>();
@@ -162,14 +238,71 @@ export function viewerClient(config: ViewerConfig, format: NotesFormat): void {
   background: #111214;
   animation: enter 180ms cubic-bezier(0.16, 1, 0.3, 1);
 }
-.notes {
-  position: fixed;
-  z-index: ${zBackdrop + 2};
+/* Document mode: layers sit in document coordinates and scroll with the report. */
+.layers {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: ${zBackdrop + 3};
   pointer-events: none;
 }
+.presenting .layers { position: fixed; }
+.page-layer { position: absolute; }
+.mark {
+  position: absolute;
+  border-radius: 2px;
+  background: rgb(255 214 61 / 34%);
+  transition: background-color 150ms ease-out;
+}
+.outline {
+  position: absolute;
+  box-sizing: content-box;
+  margin: -4px;
+  padding: 2px;
+  border: 2px solid rgb(242 201 76 / 88%);
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px rgb(17 18 20 / 45%), inset 0 0 0 1px rgb(17 18 20 / 45%);
+  transition: background-color 150ms ease-out;
+}
+.marks.active .mark { background: rgb(255 214 61 / 60%); }
+.marks.active .outline { background: rgb(242 201 76 / 16%); }
+.picker {
+  position: fixed;
+  inset: 0;
+  z-index: ${zBackdrop + 2};
+  cursor: crosshair;
+  pointer-events: auto;
+}
+.hover {
+  position: fixed;
+  z-index: ${zBackdrop + 3};
+  border: 2px solid var(--accent);
+  border-radius: 4px;
+  background: rgb(242 201 76 / 10%);
+  box-shadow: 0 0 0 1px rgb(17 18 20 / 50%), inset 0 0 0 1px rgb(17 18 20 / 50%);
+  pointer-events: none;
+  transition: left 110ms ease-out, top 110ms ease-out, width 110ms ease-out, height 110ms ease-out;
+}
+.hover-label {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: -2px;
+  max-width: min(320px, 80vw);
+  overflow: hidden;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 28%);
+  font: 500 11px/16px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hover.below .hover-label { top: calc(100% + 6px); bottom: auto; }
+[hidden] { display: none !important; }
 .chrome {
   position: fixed;
-  z-index: ${zBackdrop + 2};
+  z-index: ${zBackdrop + 4};
   right: 0;
   bottom: 16px;
   left: 0;
@@ -183,16 +316,21 @@ export function viewerClient(config: ViewerConfig, format: NotesFormat): void {
 }
 .toolbar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
+  justify-content: center;
   gap: 2px;
+  max-width: calc(100vw - 24px);
   padding: 4px;
-  border-radius: 999px;
+  border-radius: 22px;
   background: var(--surface);
   box-shadow: 0 12px 32px rgb(0 0 0 / 38%), 0 2px 6px rgb(0 0 0 / 28%);
   pointer-events: auto;
   transition: opacity 220ms cubic-bezier(0.16, 1, 0.3, 1), transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 .toolbar.idle:not(:hover):not(:focus-within) { opacity: 0; transform: translateY(8px); }
+/* A faded toolbar must not take clicks or taps meant for the report under it. */
+.toolbar.idle:not(:focus-within) { pointer-events: none; }
 button {
   all: unset;
   box-sizing: border-box;
@@ -208,6 +346,8 @@ button {
 button:hover { background: rgb(255 255 255 / 9%); color: #fff; }
 button:active { background: rgb(255 255 255 / 15%); }
 button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+button[aria-pressed="true"] { background: rgb(242 201 76 / 16%); color: var(--accent); }
+button[aria-pressed="true"]:hover { background: rgb(242 201 76 / 24%); color: var(--accent); }
 button:disabled { opacity: 0.32; cursor: default; background: none; color: var(--ink-muted); }
 svg {
   width: 20px;
@@ -242,6 +382,7 @@ svg {
 .toast.visible { opacity: 1; transform: none; }
 .note {
   position: absolute;
+  z-index: 1;
   width: clamp(150px, 40%, 224px);
   translate: calc(var(--flip-x, 0) * -100%) calc(var(--flip-y, 0) * -100%);
   border-radius: 3px;
@@ -249,8 +390,8 @@ svg {
   color: var(--note-ink);
   box-shadow: 0 10px 24px rgb(0 0 0 / 24%), 0 1px 3px rgb(0 0 0 / 22%);
   pointer-events: auto;
-  animation: enter 160ms cubic-bezier(0.16, 1, 0.3, 1);
 }
+.note.new { animation: enter 160ms cubic-bezier(0.16, 1, 0.3, 1); }
 .note:focus-within { outline: 2px solid #8a6a00; outline-offset: 2px; }
 .note textarea {
   all: unset;
@@ -308,6 +449,13 @@ svg {
 `;
 
   const icons = {
+    present:
+      '<rect x="3.5" y="4.5" width="17" height="12" rx="1.5"/><path d="M10.5 8.2v4.6l3.8-2.3z"/><path d="M9 20h6M12 16.5V20"/>',
+    text: '<path d="M5.5 7V5h13v2"/><path d="M12 5v14"/><path d="M9.5 19h5"/>',
+    element:
+      '<path d="M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M4 16v3a1 1 0 0 0 1 1h3"/><path d="M13 13l7.5 2.5-3.2 1.3-1.3 3.2z"/>',
+    show: '<path d="M2.5 12s3.5-6.5 9.5-6.5 9.5 6.5 9.5 6.5-3.5 6.5-9.5 6.5S2.5 12 2.5 12z"/><circle cx="12" cy="12" r="2.75"/>',
+    hide: '<path d="M4 4l16 16"/><path d="M9.9 5.8A9.8 9.8 0 0 1 12 5.5c6 0 9.5 6.5 9.5 6.5a17 17 0 0 1-3 3.7M6.6 7.4A16.6 16.6 0 0 0 2.5 12s3.5 6.5 9.5 6.5c1.6 0 3-.4 4.3-1"/><path d="M10 10a2.75 2.75 0 0 0 3.9 3.9"/>',
     previous: '<path d="M15 6l-6 6 6 6"/>',
     next: '<path d="M9 6l6 6-6 6"/>',
     note: '<path d="M5 4h14a1 1 0 0 1 1 1v9l-6 6H5a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z"/><path d="M14 20v-5a1 1 0 0 1 1-1h5"/><path d="M9.5 7.5v6M6.5 10.5h6"/>',
@@ -508,7 +656,7 @@ svg {
   }
 
   function warnUnsaved(message: string): void {
-    if (storageWarned || !state) return;
+    if (storageWarned || !shell) return;
     storageWarned = true;
     showToast(message);
   }
@@ -573,7 +721,17 @@ svg {
       lines.push("", number === null ? `Unmatched page (${pageId})` : `Page ${number} (${pageId})`);
       for (const note of savedNotes(pageId)) {
         const [first = "", ...rest] = note.text.trim().split(/\r?\n/);
-        const prefix = note.anchor ? `near "${note.anchor}": ` : "";
+        const target = note.target;
+        const tag =
+          target?.kind === "element" ? target.selector.replace(/^.* > |:nth-child.*$/g, "") : "";
+        const prefix =
+          target?.kind === "text"
+            ? `on "${target.quote}": `
+            : target?.kind === "element"
+              ? `on <${tag}>${note.anchor ? ` near "${note.anchor}"` : ""}: `
+              : note.anchor
+                ? `near "${note.anchor}": `
+                : "";
         lines.push(`- ${prefix}${first}`);
         // One push per line: spreading a long note could exceed argument limits.
         for (const line of rest) lines.push(`  ${line}`);
@@ -730,20 +888,23 @@ svg {
     }
   }
 
-  function scheduleLayout(): void {
-    if (!state || state.frame !== undefined) return;
-    state.frame = window.requestAnimationFrame(() => {
-      if (!state) return;
-      state.frame = undefined;
+  function scheduleFrame(): void {
+    if (!shell || shell.frame !== undefined) return;
+    shell.frame = window.requestAnimationFrame(() => {
+      if (!shell) return;
+      shell.frame = undefined;
       layout();
+      measure();
+      autosizeNotes();
     });
   }
 
+  /** Fits the presented page to the viewport; nothing to do in document mode. */
   function layout(): void {
-    if (!state) return;
-    const page = state.pages[state.index];
+    if (!presentation) return;
+    const page = presentation.pages[presentation.index];
     if (!page) return;
-    restorePageStyle(page, state.pageStyle);
+    restorePageStyle(page, presentation.pageStyle);
     // Viewer declarations are important so report `!important` rules cannot
     // keep the page behind the backdrop or move it off the notes layer.
     // Position first: report offsets on a static page take effect only once it
@@ -779,12 +940,6 @@ svg {
       `translate(${left - box.left}px, ${top - box.top}px) scale(${scale})`,
       "important",
     );
-    Object.assign(state.notesLayer.style, {
-      left: `${left}px`,
-      top: `${top}px`,
-      width: `${width}px`,
-      height: `${height}px`,
-    });
   }
 
   function restorePageStyle(page: HTMLElement, saved: string | null): void {
@@ -796,15 +951,49 @@ svg {
 
   // Notes UI -------------------------------------------------------------------
 
-  function currentPage(): { page: HTMLElement; pageId: string } | null {
-    if (!state) return null;
-    const page = state.pages[state.index];
-    return page ? { page, pageId: String(page.getAttribute("data-unslide-page")) } : null;
+  function documentPages(): HTMLElement[] {
+    return Array.from(document.querySelectorAll<HTMLElement>(pageSelector));
+  }
+
+  function pageIdOf(page: Element): string {
+    return String(page.getAttribute("data-unslide-page"));
+  }
+
+  /** The presented page, or the page most visible on screen. */
+  function currentPage(): HTMLElement | null {
+    if (presentation) return presentation.pages[presentation.index] ?? null;
+    const pages = documentPages();
+    return pages.length > 0 ? (pages[mostVisibleIndex(pages)] ?? null) : null;
+  }
+
+  /** Pages whose notes are shown: the presented page, or every page once per ID. */
+  function shownPages(): HTMLElement[] {
+    if (presentation) {
+      const page = presentation.pages[presentation.index];
+      return page ? [page] : [];
+    }
+    const seen = new Set<string>();
+    return documentPages().filter((page) => {
+      const id = pageIdOf(page);
+      if (seen.has(id)) return false;
+      seen.add(id);
+      return true;
+    });
   }
 
   function autosize(textarea: HTMLTextAreaElement): void {
     textarea.style.height = "auto";
     textarea.style.height = `${textarea.scrollHeight}px`;
+  }
+
+  /** Fits every shown note to its text, reading all heights before writing any. */
+  function autosizeNotes(): void {
+    const editors = placed.flatMap((item) => item.element.querySelector("textarea") ?? []);
+    for (const editor of editors) editor.style.height = "auto";
+    const heights = editors.map((editor) => editor.scrollHeight);
+    editors.forEach((editor, index) => {
+      editor.style.height = `${heights[index]}px`;
+    });
   }
 
   function removeNote(pageId: string, note: ViewerNote): void {
@@ -817,95 +1006,437 @@ svg {
     }
   }
 
-  function renderNotes(focusId?: string): void {
-    if (!state) return;
-    const current = currentPage();
-    state.notesLayer.replaceChildren();
-    if (!current) return;
-    const { pageId } = current;
-    for (const note of notes.get(pageId) ?? []) {
-      const element = document.createElement("div");
-      element.className = "note";
-      element.dataset.noteId = note.id;
-      element.style.left = `${note.x * 100}%`;
-      element.style.top = `${note.y * 100}%`;
-      element.style.setProperty("--flip-x", note.x > 0.72 ? "1" : "0");
-      element.style.setProperty("--flip-y", note.y > 0.82 ? "1" : "0");
+  /** One note's editor; `marks` are its target highlights, removed with it. */
+  function noteElement(pageId: string, note: ViewerNote, marks: HTMLElement): HTMLElement {
+    const element = document.createElement("div");
+    element.className = "note";
+    element.dataset.noteId = note.id;
 
-      const textarea = document.createElement("textarea");
-      textarea.value = note.text;
-      textarea.rows = 1;
-      textarea.placeholder = "Type a note";
-      textarea.setAttribute("aria-label", note.anchor ? `Note near "${note.anchor}"` : "Note");
-      textarea.addEventListener("input", () => {
-        note.text = textarea.value;
-        note.updatedAt = changeTime(note);
-        autosize(textarea);
-        // Cleared text is a deletion at once, so an older copy cannot return.
-        saveNote(pageId, note.id, note.text.trim() === "" ? note.updatedAt : note);
-      });
-      textarea.addEventListener("keydown", (event) => {
-        if (event.key === "Escape" || (event.key === "Enter" && (event.ctrlKey || event.metaKey))) {
-          event.preventDefault();
-          event.stopPropagation();
-          textarea.blur();
-        }
-      });
-      textarea.addEventListener("blur", () => {
-        if (note.text.trim() === "") {
-          // Clearing the text already recorded the deletion. Recording another
-          // here could delete a newer copy adopted since, so show that instead.
-          const others = (notes.get(pageId) ?? []).filter((candidate) => candidate !== note);
-          if (others.length > 0) notes.set(pageId, others);
-          else notes.delete(pageId);
-          element.remove();
-          if (others.some((candidate) => candidate.id === note.id)) redrawPending = true;
-        }
-        if (redrawPending) {
-          redrawPending = false;
-          renderNotes();
-        }
-      });
-
-      const remove = document.createElement("button");
-      remove.type = "button";
-      remove.title = "Delete note";
-      remove.setAttribute("aria-label", "Delete note");
-      remove.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${icons.close}</svg>`;
-      // Keep focus in the note so its blur handler does not remove the button mid-click.
-      remove.addEventListener("mousedown", (event) => event.preventDefault());
-      remove.addEventListener("click", () => {
-        removeNote(pageId, note);
-        element.remove();
-      });
-
-      element.append(textarea, remove);
-      state.notesLayer.append(element);
+    const textarea = document.createElement("textarea");
+    textarea.value = note.text;
+    textarea.rows = 1;
+    textarea.placeholder = "Type a note";
+    const label =
+      note.target?.kind === "text"
+        ? `Note on "${snippet(note.target.quote)}"`
+        : note.anchor
+          ? `Note near "${note.anchor}"`
+          : "Note";
+    textarea.setAttribute("aria-label", label);
+    textarea.addEventListener("input", () => {
+      note.text = textarea.value;
+      note.updatedAt = changeTime(note);
       autosize(textarea);
-      if (note.id === focusId) textarea.focus();
+      // Cleared text is a deletion at once, so an older copy cannot return.
+      saveNote(pageId, note.id, note.text.trim() === "" ? note.updatedAt : note);
+    });
+    textarea.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" || (event.key === "Enter" && (event.ctrlKey || event.metaKey))) {
+        event.preventDefault();
+        event.stopPropagation();
+        textarea.blur();
+      }
+    });
+    textarea.addEventListener("blur", () => {
+      if (note.text.trim() === "") {
+        // Clearing the text already recorded the deletion. Recording another
+        // here could delete a newer copy adopted since, so show that instead.
+        const others = (notes.get(pageId) ?? []).filter((candidate) => candidate !== note);
+        if (others.length > 0) notes.set(pageId, others);
+        else notes.delete(pageId);
+        element.remove();
+        marks.remove();
+        if (others.some((candidate) => candidate.id === note.id)) redrawPending = true;
+      }
+      if (redrawPending) {
+        redrawPending = false;
+        renderNotes();
+      }
+    });
+
+    const remove = document.createElement("button");
+    remove.type = "button";
+    remove.title = "Delete note";
+    remove.setAttribute("aria-label", "Delete note");
+    remove.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${icons.close}</svg>`;
+    // Keep focus in the note so its blur handler does not remove the button mid-click.
+    remove.addEventListener("mousedown", (event) => event.preventDefault());
+    remove.addEventListener("click", () => {
+      removeNote(pageId, note);
+      element.remove();
+      marks.remove();
+    });
+
+    // Hovering or editing a note brings out what it is about.
+    const emphasize = () =>
+      marks.classList.toggle(
+        "active",
+        element.matches(":hover") || element.contains(shell?.shadow.activeElement ?? null),
+      );
+    element.addEventListener("pointerenter", () => marks.classList.add("active"));
+    element.addEventListener("pointerleave", emphasize);
+    element.addEventListener("focusin", () => marks.classList.add("active"));
+    element.addEventListener("focusout", () => window.setTimeout(emphasize));
+
+    element.append(textarea, remove);
+    return element;
+  }
+
+  /**
+   * The element at a saved path, when it is still the one the note was made
+   * on: a rebuild that removes an earlier sibling hands its path to another
+   * element. An element with text must still read as the note's anchor.
+   */
+  function sameElement(page: HTMLElement, selector: string, anchor: string): Element | null {
+    const element = format.findElement(page, selector);
+    if (!element) return null;
+    const own = snippet(format.pageText(element).text);
+    return own === "" || own === anchor ? element : null;
+  }
+
+  /** Draws every shown note with its target, then focuses `focusId`'s editor. */
+  function renderNotes(focusId?: string): void {
+    if (!shell) return;
+    shell.layers.replaceChildren();
+    pageLayers.clear();
+    placed = [];
+    if (notesHidden) return;
+    for (const page of shownPages()) {
+      const pageId = pageIdOf(page);
+      const list = notes.get(pageId) ?? [];
+      if (list.length === 0) continue;
+      const layer = document.createElement("div");
+      layer.className = "page-layer";
+      pageLayers.set(page, layer);
+      shell.layers.append(layer);
+      const text = list.some((note) => note.target?.kind === "text") ? format.pageText(page) : null;
+      const box = page.getBoundingClientRect();
+      for (const note of list) {
+        const marks = document.createElement("div");
+        marks.className = "marks";
+        const element = noteElement(pageId, note, marks);
+        layer.append(marks, element);
+        const target = note.target;
+        // Equal matches of a quote are told apart by the note's saved point.
+        const distance = (range: Range) => {
+          const end = range.getBoundingClientRect();
+          return Math.hypot(
+            (end.right - box.left) / box.width - note.x,
+            (end.bottom - box.top) / box.height - note.y,
+          );
+        };
+        placed.push({
+          note,
+          page,
+          element,
+          marks,
+          range: target?.kind === "text" && text ? format.findQuote(text, target, distance) : null,
+          target:
+            target?.kind === "element" ? sameElement(page, target.selector, note.anchor) : null,
+        });
+      }
+    }
+    measure();
+    autosizeNotes();
+    const created = placed.find((item) => item.note.id === focusId)?.element;
+    if (created) {
+      // Only a new note enters with motion, so redraws do not flicker.
+      created.classList.add("new");
+      created.querySelector("textarea")?.focus();
     }
   }
 
-  function addNote(clientX?: number, clientY?: number): void {
-    const current = currentPage();
-    if (!state || !current) return;
-    const box = current.page.getBoundingClientRect();
-    const pointX = clientX ?? box.left + box.width / 2;
-    const pointY = clientY ?? box.top + box.height / 2;
+  /**
+   * Places layers over their pages and notes at their targets. Targets are
+   * measured from client rectangles relative to the page box, so the same
+   * fractions hold in the document and on the scaled presented page.
+   */
+  function measure(): void {
+    if (!shell) return;
+    // Every box is read before any style is written, so the browser lays the
+    // document out once rather than once per note.
+    const origin = shell.layers.getBoundingClientRect();
+    const boxes = new Map<HTMLElement, DOMRect>(
+      Array.from(pageLayers.keys(), (page) => [page, page.getBoundingClientRect()]),
+    );
+    const shapes = placed.map((item) =>
+      (item.range
+        ? format.textRects(item.range)
+        : item.target
+          ? [item.target.getBoundingClientRect()]
+          : []
+      ).filter((rect) => rect.width > 0 || rect.height > 0),
+    );
+    for (const [page, layer] of pageLayers) {
+      const box = boxes.get(page);
+      if (!box) continue;
+      Object.assign(layer.style, {
+        left: `${box.left - origin.left}px`,
+        top: `${box.top - origin.top}px`,
+        width: `${box.width}px`,
+        height: `${box.height}px`,
+      });
+    }
+    const percent = (value: number) => `${value * 100}%`;
+    placed.forEach((item, index) => {
+      const box = boxes.get(item.page);
+      const shown = shapes[index] ?? [];
+      if (!box || box.width === 0 || box.height === 0) return;
+      item.marks.replaceChildren(
+        ...shown.map((rect) => {
+          const mark = document.createElement("div");
+          mark.className = item.range ? "mark" : "outline";
+          Object.assign(mark.style, {
+            left: percent((rect.left - box.left) / box.width),
+            top: percent((rect.top - box.top) / box.height),
+            width: percent(rect.width / box.width),
+            height: percent(rect.height / box.height),
+          });
+          return mark;
+        }),
+      );
+      // After the end of the text, or at an element's top-right corner; the
+      // saved point when the target is gone.
+      let x = item.note.x;
+      let y = item.note.y;
+      const end = item.range ? shown[shown.length - 1] : shown[0];
+      if (end) {
+        x = (end.right - box.left) / box.width;
+        y = ((item.range ? end.bottom : end.top) - box.top) / box.height;
+      }
+      x = Math.min(1, Math.max(0, x));
+      y = Math.min(1, Math.max(0, y));
+      item.element.style.left = percent(x);
+      item.element.style.top = percent(y);
+      item.element.style.setProperty("--flip-x", x > 0.72 ? "1" : "0");
+      item.element.style.setProperty("--flip-y", y > 0.82 ? "1" : "0");
+    });
+    showPick();
+  }
+
+  function createNote(
+    page: HTMLElement,
+    x: number,
+    y: number,
+    anchor: string,
+    target?: NoteTarget,
+  ): void {
     const now = new Date().toISOString();
     const note: ViewerNote = {
       id: newId(),
       text: "",
-      x: Math.min(1, Math.max(0, (pointX - box.left) / box.width)),
-      y: Math.min(1, Math.max(0, (pointY - box.top) / box.height)),
-      anchor: anchorAt(current.page, pointX, pointY),
+      x: Math.min(1, Math.max(0, x)),
+      y: Math.min(1, Math.max(0, y)),
+      anchor,
       createdAt: now,
       updatedAt: now,
+      ...(target ? { target } : {}),
     };
-    const list = notes.get(current.pageId) ?? [];
+    const pageId = pageIdOf(page);
+    const list = notes.get(pageId) ?? [];
     list.push(note);
-    notes.set(current.pageId, list);
+    notes.set(pageId, list);
+    if (notesHidden) {
+      notesHidden = false;
+      updateChrome();
+    }
     renderNotes(note.id);
+  }
+
+  /**
+   * The reader's text selection when it lies within one page that is shown;
+   * "pages" when it spans several.
+   */
+  function selectedText(): { page: HTMLElement; range: Range } | "pages" | null {
+    const selection = window.getSelection();
+    if (!selection || selection.rangeCount === 0 || selection.isCollapsed) return null;
+    const range = selection.getRangeAt(0);
+    const pageAt = (node: Node) =>
+      (node instanceof Element ? node : node.parentElement)?.closest<HTMLElement>(pageSelector) ??
+      null;
+    const start = pageAt(range.startContainer);
+    const end = pageAt(range.endContainer);
+    if (!start && !end) return null;
+    if (start !== end || !start) return "pages";
+    // A page marked inside this one may lie between the ends.
+    const inner = start.querySelectorAll(pageSelector);
+    if (Array.from(inner).some((page) => range.intersectsNode(page))) return "pages";
+    if (presentation && start !== presentation.pages[presentation.index]) return null;
+    return { page: start, range };
+  }
+
+  /**
+   * Adds a note at a point, or on the selected text when there is a selection
+   * and no point. Without either it goes in the middle of the page's part on
+   * screen.
+   */
+  function addNote(clientX?: number, clientY?: number, onPage?: HTMLElement): void {
+    if (!shell) return;
+    if (clientX === undefined) {
+      const selection = selectedText();
+      if (selection === "pages") {
+        showToast("Select text within one page to attach a note.");
+        return;
+      }
+      if (selection) {
+        addTextNote(selection.page, selection.range);
+        return;
+      }
+    }
+    const page = onPage ?? currentPage();
+    if (!page) return;
+    const box = page.getBoundingClientRect();
+    if (box.width === 0 || box.height === 0) return;
+    const left = Math.max(box.left, 0);
+    const right = Math.min(box.right, window.innerWidth);
+    const top = Math.max(box.top, 0);
+    const bottom = Math.min(box.bottom, window.innerHeight);
+    const pointX = clientX ?? (right > left ? (left + right) / 2 : box.left + box.width / 2);
+    const pointY = clientY ?? (bottom > top ? (top + bottom) / 2 : box.top + box.height / 2);
+    createNote(
+      page,
+      (pointX - box.left) / box.width,
+      (pointY - box.top) / box.height,
+      anchorAt(page, pointX, pointY),
+    );
+  }
+
+  function addTextNote(page: HTMLElement, range: Range): void {
+    const quote = format.quoteRange(format.pageText(page), range);
+    if (!quote) {
+      showToast("Select text on the page to attach a note.");
+      return;
+    }
+    const box = page.getBoundingClientRect();
+    const last = format.textRects(range).pop();
+    window.getSelection()?.removeAllRanges();
+    createNote(
+      page,
+      last ? (last.right - box.left) / box.width : 0.5,
+      last ? (last.bottom - box.top) / box.height : 0.5,
+      snippet(quote.quote),
+      { kind: "text", ...quote },
+    );
+  }
+
+  function addElementNote(page: HTMLElement, element: Element): void {
+    const selector = format.elementPath(page, element);
+    const box = page.getBoundingClientRect();
+    const rect = element.getBoundingClientRect();
+    if (!selector || box.width === 0 || box.height === 0) {
+      addNote(rect.left + rect.width / 2, rect.top + rect.height / 2, page);
+      return;
+    }
+    createNote(
+      page,
+      (rect.right - box.left) / box.width,
+      (rect.top - box.top) / box.height,
+      // Block boundaries read as spaces, so a card reads "Gross margin 41.7%".
+      snippet(format.pageText(element).text) || textAround(element, page),
+      { kind: "element", selector },
+    );
+  }
+
+  // Note tools -----------------------------------------------------------------
+
+  function setTool(next: Tool | null): void {
+    if (!shell) return;
+    tool = next;
+    shell.picker.hidden = tool !== "element";
+    picked = null;
+    walkedFrom = null;
+    showPick();
+    updateChrome();
+    if (tool === "text") showToast("Select text on a page to attach a note. Esc stops.", 3200);
+    if (tool === "element") {
+      showToast("Click an element to attach a note. Shift+↑ picks its parent. Esc stops.", 3600);
+    }
+  }
+
+  function toggleTool(next: Tool): void {
+    setTool(tool === next ? null : next);
+  }
+
+  function toggleNotes(): void {
+    notesHidden = !notesHidden;
+    updateChrome();
+    renderNotes();
+    showToast(notesHidden ? "Notes hidden. Press H to show them." : "Notes shown.");
+  }
+
+  /** The element the element tool means at a point, on a page that is shown. */
+  function pickAt(
+    clientX: number,
+    clientY: number,
+  ): { page: HTMLElement; element: Element } | null {
+    const hit = document
+      .elementsFromPoint(clientX, clientY)
+      .find((element) => element !== shell?.host);
+    const page = hit?.closest<HTMLElement>(pageSelector);
+    if (!hit || !page) return null;
+    if (presentation && page !== presentation.pages[presentation.index]) return null;
+    return { page, element: format.detectElement(page, hit) };
+  }
+
+  /**
+   * Attaches a note to what the element tool picked: the element, or a point
+   * when only the page was picked, at the pointer or else mid-page.
+   */
+  function attachPick(
+    target: { page: HTMLElement; element: Element },
+    clientX?: number,
+    clientY?: number,
+  ): void {
+    walkedFrom = null;
+    if (target.element !== target.page) {
+      addElementNote(target.page, target.element);
+      return;
+    }
+    const rect = target.page.getBoundingClientRect();
+    addNote(
+      clientX ?? rect.left + rect.width / 2,
+      clientY ?? rect.top + rect.height / 2,
+      target.page,
+    );
+  }
+
+  /** Moves the element tool to the parent or first qualifying child of what it points at. */
+  function movePick(direction: "parent" | "child"): void {
+    if (!picked) return;
+    const { page, element } = picked;
+    if (direction === "parent") {
+      const parent = element === page ? null : element.parentElement;
+      if (parent) picked = { page, element: format.detectElement(page, parent) };
+    } else {
+      const child = Array.from(element.children).find(
+        (candidate) => format.detectElement(page, candidate) === candidate,
+      );
+      if (child) picked = { page, element: child };
+    }
+    walkedFrom = pointer;
+    showPick();
+  }
+
+  function showPick(): void {
+    if (!shell) return;
+    const { hoverBox, hoverLabel } = shell;
+    if (!picked || tool !== "element" || !picked.element.isConnected) {
+      hoverBox.hidden = true;
+      return;
+    }
+    const rect = picked.element.getBoundingClientRect();
+    hoverBox.hidden = false;
+    Object.assign(hoverBox.style, {
+      left: `${rect.left - 4}px`,
+      top: `${rect.top - 4}px`,
+      width: `${rect.width + 8}px`,
+      height: `${rect.height + 8}px`,
+    });
+    hoverBox.classList.toggle("below", rect.top < 34);
+    hoverLabel.textContent =
+      picked.element === picked.page
+        ? "Page: click to place a note here"
+        : describeElement(picked.element);
   }
 
   // Export ---------------------------------------------------------------------
@@ -915,11 +1446,11 @@ svg {
   }
 
   function copyWithSelection(text: string): boolean {
-    if (!state) return false;
+    if (!shell) return false;
     const helper = document.createElement("textarea");
     helper.className = "helper";
     helper.value = text;
-    state.shadow.append(helper);
+    shell.shadow.append(helper);
     helper.focus();
     helper.select();
     let copied = false;
@@ -935,7 +1466,11 @@ svg {
   function copyNotes(): void {
     const count = noteCount();
     if (count === 0) {
-      showToast("No notes yet. Double-click the page or press N to add one.");
+      showToast(
+        presentation
+          ? "No notes yet. Double-click the page or press N to add one."
+          : "No notes yet. Press N, T, or E to add one.",
+      );
       return;
     }
     const text = notesText();
@@ -954,7 +1489,7 @@ svg {
   }
 
   function downloadNotes(): void {
-    if (!state) return;
+    if (!shell) return;
     const count = noteCount();
     if (count === 0) {
       showToast("No notes to download yet.");
@@ -971,7 +1506,7 @@ svg {
     const link = document.createElement("a");
     link.href = url;
     link.download = `${(base || "unslide").slice(0, 60)}-notes.json`;
-    state.shadow.append(link);
+    shell.shadow.append(link);
     link.click();
     link.remove();
     window.setTimeout(() => URL.revokeObjectURL(url), 10_000);
@@ -1117,8 +1652,8 @@ svg {
       }
       const message = await writeNotesInto(savedFile);
       showToast(message, 4000);
-      if (state) {
-        if (state.shadow.activeElement instanceof HTMLTextAreaElement) redrawPending = true;
+      if (shell) {
+        if (shell.shadow.activeElement instanceof HTMLTextAreaElement) redrawPending = true;
         else renderNotes();
       }
     } catch (error) {
@@ -1142,46 +1677,91 @@ svg {
   // Chrome ---------------------------------------------------------------------
 
   function showToast(message: string, duration = 2400): void {
-    if (!state) return;
-    const presentation = state;
-    presentation.toast.textContent = message;
-    presentation.toast.classList.add("visible");
-    window.clearTimeout(presentation.toastTimer);
-    presentation.toastTimer = window.setTimeout(() => {
-      presentation.toast.classList.remove("visible");
+    if (!shell) return;
+    const ui = shell;
+    ui.toast.textContent = message;
+    ui.toast.classList.add("visible");
+    window.clearTimeout(ui.toastTimer);
+    ui.toastTimer = window.setTimeout(() => {
+      ui.toast.classList.remove("visible");
     }, duration);
   }
 
   function wake(): void {
-    if (!state) return;
-    const presentation = state;
-    presentation.toolbar.classList.remove("idle");
-    window.clearTimeout(presentation.idleTimer);
-    presentation.idleTimer = window.setTimeout(() => {
-      presentation.toolbar.classList.add("idle");
+    if (!shell) return;
+    const ui = shell;
+    ui.toolbar.classList.remove("idle");
+    window.clearTimeout(ui.idleTimer);
+    ui.idleTimer = window.setTimeout(() => {
+      ui.toolbar.classList.add("idle");
     }, 2600);
   }
 
+  function setIcon(element: HTMLButtonElement, label: string, icon: string): void {
+    element.title = label;
+    element.setAttribute("aria-label", label);
+    element.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>`;
+  }
+
   function updateChrome(): void {
-    if (!state) return;
-    const total = state.pages.length;
-    state.counter.textContent = `${state.index + 1} / ${total}`;
-    state.counter.setAttribute("aria-label", `Page ${state.index + 1} of ${total}`);
-    state.prevButton.disabled = state.index === 0;
-    state.nextButton.disabled = state.index === total - 1;
+    if (!shell) return;
+    shell.textButton.setAttribute("aria-pressed", String(tool === "text"));
+    shell.elementButton.setAttribute("aria-pressed", String(tool === "element"));
+    setIcon(
+      shell.visibilityButton,
+      notesHidden ? "Show notes (H)" : "Hide notes (H)",
+      notesHidden ? icons.show : icons.hide,
+    );
+    if (!presentation) return;
+    const total = presentation.pages.length;
+    presentation.counter.textContent = `${presentation.index + 1} / ${total}`;
+    presentation.counter.setAttribute("aria-label", `Page ${presentation.index + 1} of ${total}`);
+    presentation.prevButton.disabled = presentation.index === 0;
+    presentation.nextButton.disabled = presentation.index === total - 1;
     const fullscreen = document.fullscreenElement !== null;
-    state.fullscreenButton.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${fullscreen ? icons.exitFullscreen : icons.enterFullscreen}</svg>`;
-    const label = fullscreen ? "Exit full screen (F)" : "Full screen (F)";
-    state.fullscreenButton.title = label;
-    state.fullscreenButton.setAttribute("aria-label", label);
+    setIcon(
+      presentation.fullscreenButton,
+      fullscreen ? "Exit full screen (F)" : "Full screen (F)",
+      fullscreen ? icons.exitFullscreen : icons.enterFullscreen,
+    );
+  }
+
+  /** Lays out the toolbar for the current mode. */
+  function renderToolbar(): void {
+    if (!shell) return;
+    const ui = shell;
+    const notesGroup = [ui.noteButton, ui.textButton, ui.elementButton, ui.visibilityButton];
+    if (presentation) {
+      ui.toolbar.setAttribute("aria-label", "Presentation");
+      ui.toolbar.replaceChildren(
+        presentation.prevButton,
+        presentation.counter,
+        presentation.nextButton,
+        separator(),
+        ...notesGroup,
+        separator(),
+        ...ui.exportButtons,
+        separator(),
+        presentation.fullscreenButton,
+        presentation.exitButton,
+      );
+    } else {
+      ui.toolbar.setAttribute("aria-label", "Report");
+      ui.toolbar.replaceChildren(
+        ui.presentButton,
+        separator(),
+        ...notesGroup,
+        separator(),
+        ...ui.exportButtons,
+      );
+    }
+    updateChrome();
   }
 
   function button(label: string, icon: string, action: () => void): HTMLButtonElement {
     const element = document.createElement("button");
     element.type = "button";
-    element.title = label;
-    element.setAttribute("aria-label", label);
-    element.innerHTML = `<svg viewBox="0 0 24 24" aria-hidden="true">${icon}</svg>`;
+    setIcon(element, label, icon);
     element.addEventListener("click", action);
     return element;
   }
@@ -1191,6 +1771,148 @@ svg {
     element.className = "separator";
     element.setAttribute("aria-hidden", "true");
     return element;
+  }
+
+  /**
+   * Adds the viewer's UI on the reader's first input, so a load without input,
+   * as in capture and export, leaves the document exactly as authored. A
+   * document without pages gets no UI.
+   */
+  function ensureShell(): Shell | null {
+    if (shell) return shell;
+    if (!document.body || documentPages().length === 0) return null;
+    const host = document.createElement(hostTag);
+    host.setAttribute("style", "display: contents");
+    const shadow = host.attachShadow({ mode: "open" });
+    const style = document.createElement("style");
+    style.textContent = css;
+    const ui = document.createElement("div");
+    ui.className = "ui";
+    const layers = document.createElement("div");
+    layers.className = "layers";
+    const picker = document.createElement("div");
+    picker.className = "picker";
+    picker.hidden = true;
+    const hoverBox = document.createElement("div");
+    hoverBox.className = "hover";
+    hoverBox.hidden = true;
+    const hoverLabel = document.createElement("span");
+    hoverLabel.className = "hover-label";
+    hoverBox.append(hoverLabel);
+    const chrome = document.createElement("div");
+    chrome.className = "chrome";
+    const toast = document.createElement("div");
+    toast.className = "toast";
+    toast.setAttribute("role", "status");
+    toast.setAttribute("aria-live", "polite");
+    const toolbar = document.createElement("div");
+    toolbar.className = "toolbar";
+    toolbar.setAttribute("role", "toolbar");
+    chrome.append(toast, toolbar);
+    ui.append(layers, picker, hoverBox, chrome);
+    shadow.append(style, ui);
+    // After <body>, not in it: a new last child of <body> would change which
+    // report elements match selectors such as `main:last-child`.
+    document.documentElement.append(host);
+
+    shell = {
+      host,
+      shadow,
+      ui,
+      layers,
+      picker,
+      hoverBox,
+      hoverLabel,
+      toolbar,
+      toast,
+      presentButton: button("Present (P)", icons.present, () => activate(null, true)),
+      noteButton: button("Add note (N)", icons.note, () => addNote()),
+      textButton: button("Note on text (T)", icons.text, () => toggleTool("text")),
+      elementButton: button("Note on element (E)", icons.element, () => toggleTool("element")),
+      visibilityButton: button("Hide notes (H)", icons.hide, toggleNotes),
+      exportButtons: [
+        button("Copy notes (C)", icons.copy, copyNotes),
+        button("Download notes (D)", icons.download, downloadNotes),
+        ...(filePicker()
+          ? [button("Save notes in this file (Ctrl+S)", icons.save, () => void saveIntoFile())]
+          : []),
+      ],
+      idleTimer: undefined,
+      toastTimer: undefined,
+      frame: undefined,
+    };
+
+    window.addEventListener("resize", scheduleFrame);
+    // Capture also sees scrolling inside report elements, which moves targets.
+    document.addEventListener(
+      "scroll",
+      (event) => {
+        // Content moved under a resting pointer: the element tool now points
+        // at what is there, and a pick walked with the keys no longer holds.
+        if (tool === "element" && pointer) {
+          walkedFrom = null;
+          picked = pickAt(pointer.x, pointer.y);
+        }
+        // Layers scroll with the document, so window scrolling moves only the
+        // fixed hover box; scrolling inside report elements moves targets.
+        if (!presentation && event.target === document) showPick();
+        else scheduleFrame();
+      },
+      { capture: true, passive: true },
+    );
+    new ResizeObserver(scheduleFrame).observe(document.documentElement);
+    if (document.readyState !== "complete") window.addEventListener("load", scheduleFrame);
+    document.fonts.ready.then(scheduleFrame, () => undefined);
+    // Another tab changed the stored notes: adopt them now so exports are
+    // current and unsaved changes resume saving. Only the redraw waits while
+    // a note is being edited, so the editor keeps its focus and caret.
+    window.addEventListener("storage", (event) => {
+      if (!shell || event.key !== storageKey) return;
+      reconcileNotes();
+      if (shell.shadow.activeElement instanceof HTMLTextAreaElement) redrawPending = true;
+      else renderNotes();
+    });
+    document.addEventListener("pointermove", wake);
+    document.addEventListener("pointerdown", wake);
+    // The text tool attaches a note once the reader lets go of a selection.
+    document.addEventListener("pointerup", (event) => {
+      if (tool !== "text" || event.composedPath().includes(host)) return;
+      window.setTimeout(() => {
+        const selection = selectedText();
+        if (selection === "pages") showToast("Select text within one page to attach a note.");
+        else if (selection) addTextNote(selection.page, selection.range);
+      });
+    });
+    document.addEventListener("dblclick", (event) => {
+      const page = presentation?.pages[presentation.index];
+      if (!page || tool || !(event.target instanceof Node) || !page.contains(event.target)) return;
+      event.preventDefault();
+      window.getSelection()?.removeAllRanges();
+      addNote(event.clientX, event.clientY, page);
+    });
+    picker.addEventListener("pointermove", (event) => {
+      pointer = { x: event.clientX, y: event.clientY };
+      if (walkedFrom && Math.hypot(pointer.x - walkedFrom.x, pointer.y - walkedFrom.y) < 6) return;
+      walkedFrom = null;
+      picked = pickAt(event.clientX, event.clientY);
+      showPick();
+    });
+    picker.addEventListener("pointerleave", () => {
+      picked = null;
+      walkedFrom = null;
+      showPick();
+    });
+    picker.addEventListener("click", (event) => {
+      // What the label names, including a parent or child picked with the keys.
+      const target = picked ?? pickAt(event.clientX, event.clientY);
+      if (target) attachPick(target, event.clientX, event.clientY);
+    });
+
+    reconcileNotes();
+    renderToolbar();
+    renderNotes();
+    wake();
+    return shell;
   }
 
   // Fragment -------------------------------------------------------------------
@@ -1242,16 +1964,17 @@ svg {
   }
 
   function show(index: number): void {
-    if (!state) return;
-    const target = Math.min(state.pages.length - 1, Math.max(0, index));
-    const active = state.shadow.activeElement;
+    if (!presentation) return;
+    const target = Math.min(presentation.pages.length - 1, Math.max(0, index));
+    const active = shell?.shadow.activeElement;
     if (active instanceof HTMLTextAreaElement) active.blur();
-    const previous = state.pages[state.index];
-    if (previous) restorePageStyle(previous, state.pageStyle);
-    state.index = target;
-    const page = state.pages[target];
+    const previous = presentation.pages[presentation.index];
+    if (previous) restorePageStyle(previous, presentation.pageStyle);
+    presentation.index = target;
+    const page = presentation.pages[target];
     if (!page) return;
-    state.pageStyle = page.getAttribute("style");
+    presentation.pageStyle = page.getAttribute("style");
+    picked = null;
     layout();
     renderNotes();
     updateChrome();
@@ -1259,147 +1982,82 @@ svg {
   }
 
   function toggleFullscreen(): void {
-    if (!state) return;
+    if (!presentation) return;
     if (document.fullscreenElement) {
       document.exitFullscreen().catch(() => undefined);
     } else if (document.documentElement.requestFullscreen) {
-      state.enteredFullscreen = true;
-      document.documentElement.requestFullscreen().catch(() => {
-        if (state) state.enteredFullscreen = false;
-        showToast("Full screen is not available here.");
-      });
+      const requester = presentation;
+      requester.enteredFullscreen = true;
+      document.documentElement.requestFullscreen().then(
+        () => {
+          // Presentation ended while the request was pending.
+          if (presentation !== requester) document.exitFullscreen().catch(() => undefined);
+        },
+        () => {
+          requester.enteredFullscreen = false;
+          showToast("Full screen is not available here.");
+        },
+      );
     }
   }
 
   function activate(pageId: string | null, fromKey: boolean): void {
-    if (state) return;
-    const pages = Array.from(document.querySelectorAll<HTMLElement>(pageSelector));
+    if (presentation) return;
+    const pages = documentPages();
     if (pages.length === 0) {
       console.warn("Unslide viewer: the document has no [data-unslide-page] elements to present.");
       return;
     }
+    const ui = ensureShell();
+    if (!ui) return;
     warnAboutAncestors(pages);
+    const active = ui.shadow.activeElement;
+    if (active instanceof HTMLTextAreaElement) active.blur();
 
-    const host = document.createElement(hostTag);
-    host.setAttribute("style", "display: contents");
-    const shadow = host.attachShadow({ mode: "open" });
-    const style = document.createElement("style");
-    style.textContent = css;
-    const ui = document.createElement("div");
-    ui.className = "ui";
     const backdrop = document.createElement("div");
     backdrop.className = "backdrop";
-    const notesLayer = document.createElement("div");
-    notesLayer.className = "notes";
-    const chrome = document.createElement("div");
-    chrome.className = "chrome";
-    const toast = document.createElement("div");
-    toast.className = "toast";
-    toast.setAttribute("role", "status");
-    toast.setAttribute("aria-live", "polite");
-    const toolbar = document.createElement("div");
-    toolbar.className = "toolbar";
-    toolbar.setAttribute("role", "toolbar");
-    toolbar.setAttribute("aria-label", "Presentation");
+    ui.ui.prepend(backdrop);
+    ui.ui.classList.add("presenting");
     const counter = document.createElement("span");
     counter.className = "counter";
-    const prevButton = button("Previous page (←)", icons.previous, () => go(-1));
-    const nextButton = button("Next page (→)", icons.next, () => go(1));
-    const fullscreenButton = button("Full screen (F)", icons.enterFullscreen, toggleFullscreen);
-    toolbar.append(
-      prevButton,
-      counter,
-      nextButton,
-      separator(),
-      button("Add note (N)", icons.note, () => addNote()),
-      button("Copy notes (C)", icons.copy, copyNotes),
-      button("Download notes (D)", icons.download, downloadNotes),
-      ...(filePicker()
-        ? [button("Save notes in this file (Ctrl+S)", icons.save, () => void saveIntoFile())]
-        : []),
-      separator(),
-      fullscreenButton,
-      button("Exit presentation (Esc)", icons.close, () => exit()),
-    );
-    chrome.append(toast, toolbar);
-    ui.append(backdrop, notesLayer, chrome);
-    shadow.append(style, ui);
-
     const rootStyle = document.documentElement.getAttribute("style");
     document.documentElement.style.setProperty("overflow", "hidden");
-    document.body.append(host);
 
     const index = pageId === null && fromKey ? mostVisibleIndex(pages) : pageIndex(pages, pageId);
-    state = {
+    presentation = {
       pages,
       index,
-      host,
-      shadow,
-      notesLayer,
-      toolbar,
+      backdrop,
       counter,
-      prevButton,
-      nextButton,
-      fullscreenButton,
-      toast,
+      prevButton: button("Previous page (←)", icons.previous, () => go(-1)),
+      nextButton: button("Next page (→)", icons.next, () => go(1)),
+      fullscreenButton: button("Full screen (F)", icons.enterFullscreen, toggleFullscreen),
+      exitButton: button("Exit presentation (Esc)", icons.close, () => exit()),
       rootStyle,
       pageStyle: pages[index]?.getAttribute("style") ?? null,
       priorHash: fragmentPattern.test(window.location.hash) ? "" : window.location.hash,
       enteredFullscreen: false,
-      idleTimer: undefined,
-      toastTimer: undefined,
-      frame: undefined,
       teardown: [],
     };
-
     const listen = (target: EventTarget, type: string, handler: (event: Event) => void) => {
       target.addEventListener(type, handler);
-      state?.teardown.push(() => target.removeEventListener(type, handler));
+      presentation?.teardown.push(() => target.removeEventListener(type, handler));
     };
-    listen(window, "resize", scheduleLayout);
-    // Root scrolling is locked for the reader, but focus or script can still
-    // scroll the document and move the page box that the transform targets.
-    listen(window, "scroll", scheduleLayout);
-    // Another tab changed the stored notes: adopt them now so exports are
-    // current and unsaved changes resume saving. Only the redraw waits while
-    // a note is being edited, so the editor keeps its focus and caret.
-    listen(window, "storage", (event) => {
-      if (!state || !(event instanceof StorageEvent) || event.key !== storageKey) return;
-      reconcileNotes();
-      if (state.shadow.activeElement instanceof HTMLTextAreaElement) redrawPending = true;
-      else renderNotes();
-    });
     listen(document, "fullscreenchange", () => {
-      if (state && !document.fullscreenElement) state.enteredFullscreen = false;
+      if (presentation && !document.fullscreenElement) presentation.enteredFullscreen = false;
       updateChrome();
-      scheduleLayout();
+      scheduleFrame();
     });
     listen(document, "focusin", guardFocus);
-    listen(document, "pointermove", wake);
-    listen(document, "pointerdown", wake);
-    listen(document, "dblclick", (event) => {
-      const current = currentPage();
-      if (
-        !current ||
-        !(event instanceof MouseEvent) ||
-        !(event.target instanceof Node) ||
-        !current.page.contains(event.target)
-      ) {
-        return;
-      }
-      event.preventDefault();
-      window.getSelection()?.removeAllRanges();
-      addNote(event.clientX, event.clientY);
-    });
-    if (document.readyState !== "complete") listen(window, "load", scheduleLayout);
-    document.fonts.ready.then(scheduleLayout, () => undefined);
 
-    reconcileNotes();
+    const fromToolbar = ui.shadow.activeElement === ui.presentButton;
+    renderToolbar();
     show(index);
+    if (fromToolbar) presentation.exitButton.focus();
     wake();
     if (!hintShown) {
       hintShown = true;
-      showToast("Arrow keys move between pages. N adds a note. Esc exits.", 3200);
+      showToast("Arrow keys move between pages. N, T, or E adds a note. Esc exits.", 3200);
     }
   }
 
@@ -1422,12 +2080,12 @@ svg {
    * keys never reach hidden content and Escape still exits.
    */
   function guardFocus(event: Event): void {
-    if (!state || !(event.target instanceof Element)) return;
+    if (!presentation || !shell || !(event.target instanceof Element)) return;
     const target = event.target;
-    const page = state.pages[state.index];
-    if (!page || target === state.host || page.contains(target)) return;
+    const page = presentation.pages[presentation.index];
+    if (!page || target === shell.host || page.contains(target)) return;
     const pageControls = focusables(page);
-    const toolbarControls = focusables(state.toolbar);
+    const toolbarControls = focusables(shell.toolbar);
     const ring = [...pageControls, ...toolbarControls];
     const beforePage = Boolean(
       target.compareDocumentPosition(page) & Node.DOCUMENT_POSITION_FOLLOWING,
@@ -1444,30 +2102,33 @@ svg {
   }
 
   function go(delta: number): void {
-    if (state) show(state.index + delta);
+    if (presentation) show(presentation.index + delta);
   }
 
   /**
-   * Leaves presentation mode. A reader exit brings the last shown page into
-   * view; a fragment exit (an in-report link or Back) honors the new fragment.
+   * Leaves presentation mode for the document, where the toolbar and notes
+   * stay. A reader exit brings the last shown page into view; a fragment exit
+   * (an in-report link or Back) honors the new fragment.
    */
   function exit(reason: "reader" | "fragment" = "reader"): void {
-    if (!state) return;
-    const presentation = state;
-    const active = presentation.shadow.activeElement;
+    if (!presentation || !shell) return;
+    const ended = presentation;
+    const fromToolbar = shell.shadow.activeElement === ended.exitButton;
+    const active = shell.shadow.activeElement;
     if (active instanceof HTMLTextAreaElement) active.blur();
-    const page = presentation.pages[presentation.index];
-    for (const remove of presentation.teardown) remove();
-    if (presentation.frame !== undefined) window.cancelAnimationFrame(presentation.frame);
-    window.clearTimeout(presentation.idleTimer);
-    window.clearTimeout(presentation.toastTimer);
-    if (page) restorePageStyle(page, presentation.pageStyle);
-    restorePageStyle(document.documentElement, presentation.rootStyle);
-    presentation.host.remove();
-    state = null;
-    if (presentation.enteredFullscreen && document.fullscreenElement) {
+    const page = ended.pages[ended.index];
+    for (const remove of ended.teardown) remove();
+    if (page) restorePageStyle(page, ended.pageStyle);
+    restorePageStyle(document.documentElement, ended.rootStyle);
+    ended.backdrop.remove();
+    shell.ui.classList.remove("presenting");
+    presentation = null;
+    picked = null;
+    if (ended.enteredFullscreen && document.fullscreenElement) {
       document.exitFullscreen().catch(() => undefined);
     }
+    renderToolbar();
+    if (fromToolbar) shell.presentButton.focus();
     if (reason === "fragment") {
       const id = window.location.hash.slice(1);
       let decoded = id;
@@ -1477,13 +2138,14 @@ svg {
         decoded = id;
       }
       if (decoded) document.getElementById(decoded)?.scrollIntoView();
-      return;
+    } else {
+      replaceHash(ended.priorHash);
+      page?.scrollIntoView({ block: "nearest", inline: "nearest" });
     }
-    replaceHash(presentation.priorHash);
-    page?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    renderNotes();
   }
 
-  // Global listeners: the only work done before activation ----------------------
+  // Global listeners: the only work done before the first input -----------------
 
   function isEditable(target: EventTarget | undefined): boolean {
     if (!(target instanceof HTMLElement)) return false;
@@ -1495,13 +2157,36 @@ svg {
     );
   }
 
+  // Only the reader's own input wakes the viewer: events a report or a tool
+  // dispatches from script leave the document as authored. Browsers also
+  // send trusted pointer moves where the pointer already is, on load or after
+  // layout changes, so a move counts only once the position changes.
+  const inputEvents = ["pointermove", "pointerdown", "touchstart", "wheel"];
+  let restingAt: { x: number; y: number } | null = null;
+  const wakeOnInput = (event: Event) => {
+    if (!event.isTrusted) return;
+    if (event instanceof PointerEvent && event.type === "pointermove") {
+      const at = { x: event.clientX, y: event.clientY };
+      const moved = restingAt !== null && (restingAt.x !== at.x || restingAt.y !== at.y);
+      restingAt = at;
+      if (!moved) return;
+    }
+    if (!ensureShell()) return;
+    for (const type of inputEvents) document.removeEventListener(type, wakeOnInput, true);
+  };
+  for (const type of inputEvents) {
+    document.addEventListener(type, wakeOnInput, { capture: true, passive: true });
+  }
+
   document.addEventListener("keydown", (event) => {
     if (event.key === "Tab") tabBackward = event.shiftKey;
+    const ui = event.isTrusted ? ensureShell() : shell;
+    if (!ui) return;
     // Also while typing a note. Non-Latin layouts and input methods report
     // another key, so fall back to the key's position for those.
     if (
-      state &&
       !event.defaultPrevented &&
+      (presentation || filePicker()) &&
       (event.ctrlKey || event.metaKey) &&
       !event.altKey &&
       !event.shiftKey &&
@@ -1517,35 +2202,52 @@ svg {
     const origin = event.composedPath()[0];
     if (isEditable(origin)) return;
     const key = event.key.length === 1 ? event.key.toLowerCase() : event.key;
-
-    if (!state) {
-      if (key === "p") {
-        event.preventDefault();
-        activate(null, true);
-      }
-      return;
-    }
-
-    const presentation = state;
-    const onOwnButton = origin instanceof HTMLButtonElement && presentation.shadow.contains(origin);
+    const onOwnButton = origin instanceof HTMLButtonElement && ui.shadow.contains(origin);
     if (onOwnButton && (key === " " || key === "Enter")) return;
 
+    if (tool === "element" && picked) {
+      const pick = picked;
+      const moves: Record<string, () => void> = {
+        Enter: () => attachPick(pick),
+        ...(event.shiftKey
+          ? { ArrowUp: () => movePick("parent"), ArrowDown: () => movePick("child") }
+          : {}),
+      };
+      const move = moves[key];
+      if (move) {
+        event.preventDefault();
+        move();
+        return;
+      }
+    }
+
     const actions: Record<string, () => void> = {
-      ArrowRight: () => go(1),
-      ArrowDown: () => go(1),
-      PageDown: () => go(1),
-      " ": () => go(event.shiftKey ? -1 : 1),
-      ArrowLeft: () => go(-1),
-      ArrowUp: () => go(-1),
-      PageUp: () => go(-1),
-      Home: () => show(0),
-      End: () => show(presentation.pages.length - 1),
-      Escape: exit,
-      f: toggleFullscreen,
       n: () => addNote(),
+      t: () => toggleTool("text"),
+      e: () => toggleTool("element"),
+      h: toggleNotes,
       c: copyNotes,
       d: downloadNotes,
     };
+    if (tool) actions.Escape = () => setTool(null);
+    if (presentation) {
+      const presenting = presentation;
+      Object.assign(actions, {
+        ArrowRight: () => go(1),
+        ArrowDown: () => go(1),
+        PageDown: () => go(1),
+        " ": () => go(event.shiftKey ? -1 : 1),
+        ArrowLeft: () => go(-1),
+        ArrowUp: () => go(-1),
+        PageUp: () => go(-1),
+        Home: () => show(0),
+        End: () => show(presenting.pages.length - 1),
+        f: toggleFullscreen,
+      });
+      if (!tool) actions.Escape = () => exit();
+    } else {
+      actions.p = () => activate(null, true);
+    }
     const action = actions[key];
     if (!action) return;
     event.preventDefault();
@@ -1554,11 +2256,11 @@ svg {
 
   window.addEventListener("hashchange", () => {
     const target = fragmentTarget();
-    if (target && !state) {
+    if (target && !presentation) {
       activate(target.pageId, false);
-    } else if (target && state) {
-      show(pageIndex(state.pages, target.pageId));
-    } else if (!target && state) {
+    } else if (target && presentation) {
+      show(pageIndex(presentation.pages, target.pageId));
+    } else if (!target && presentation) {
       exit("fragment");
     }
   });

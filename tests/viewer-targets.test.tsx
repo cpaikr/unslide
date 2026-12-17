@@ -1,0 +1,526 @@
+import assert from "node:assert/strict";
+import { mkdtemp, readFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+import test from "node:test";
+import { chromium, type Browser, type Page } from "playwright";
+import { parseNotes, type ViewerNote } from "../src/unslide/notes.js";
+import { PresentationViewer } from "../src/unslide/react.js";
+import { writeReportHtml } from "../src/unslide/render.js";
+import { runUnslide } from "./runtime.js";
+
+const documentId = "6c1e2f0a-8b3d-4f5e-9a7b-2c4d6e8f0a1b";
+const storageKey = `unslide:notes:${documentId}`;
+
+const styles = `
+* { box-sizing: border-box; }
+body { margin: 0; background: #d8dcd8; font-family: Arial, sans-serif; }
+main { display: grid; gap: 24px; justify-content: center; padding: 24px 0; }
+[data-unslide-page] { width: 600px; height: 340px; padding: 32px; background: white; overflow: hidden; }
+h2 { margin: 0 0 12px; font-size: 28px; }
+p { margin: 0 0 12px; font-size: 18px; }
+.cards { display: flex; gap: 16px; }
+.card { width: 160px; height: 90px; padding: 12px; border: 1px solid #ccd; }
+.card span { font-size: 12px; }
+.card strong { display: block; font-size: 24px; }
+`;
+
+function Report() {
+  return (
+    <html lang="en">
+      <head>
+        <meta charSet="utf-8" />
+        <meta name="unslide-protocol" content="1" />
+        <title>Targets fixture</title>
+        <style>{styles}</style>
+      </head>
+      <body>
+        <main>
+          <article data-unslide-page="summary">
+            <h2>Summary</h2>
+            <p>Costs grew slower. Net revenue grew in every region.</p>
+            <div className="cards">
+              <div className="card">
+                <span>Gross margin</span>
+                <strong>41.7%</strong>
+              </div>
+              <div className="card">
+                <span>Churn</span>
+                <strong>3.8%</strong>
+              </div>
+            </div>
+          </article>
+          <article data-unslide-page="detail">
+            <h2>Detail</h2>
+            <p>
+              Revenue grew fastest in the north.
+              <br />
+              Margins <span style={{ display: "none" }}>internal </span>held.
+            </p>
+            <p>
+              <a href="#linked">Read the regional notes</a>
+            </p>
+          </article>
+        </main>
+        <PresentationViewer documentId={documentId} />
+      </body>
+    </html>
+  );
+}
+
+async function scenario(run: (browser: Browser, path: string) => Promise<void>): Promise<void> {
+  const directory = await mkdtemp(resolve(tmpdir(), "unslide-viewer-targets-"));
+  const browser = await chromium.launch();
+  try {
+    const path = resolve(directory, "report.html");
+    await runUnslide(writeReportHtml({ document: <Report />, outputPath: path }));
+    await run(browser, path);
+  } finally {
+    await browser.close();
+    await rm(directory, { recursive: true, force: true });
+  }
+}
+
+async function open(
+  browser: Browser,
+  path: string,
+  options: { fragment?: string; stored?: Record<string, unknown[]> } = {},
+): Promise<{ page: Page; problems: string[] }> {
+  const context = await browser.newContext({
+    viewport: { width: 1200, height: 900 },
+    deviceScaleFactor: 1,
+    acceptDownloads: true,
+  });
+  // tsx names nested functions in evaluated callbacks through a helper the
+  // browser does not have.
+  await context.addInitScript({ content: "globalThis.__name = (target) => target;" });
+  const page = await context.newPage();
+  const problems: string[] = [];
+  page.on("pageerror", (error) => problems.push(error.message));
+  page.on("console", (message) => {
+    if (message.type() === "error") problems.push(message.text());
+  });
+  await page.addInitScript(
+    ({ key, stored, id }) => {
+      Object.defineProperty(navigator, "clipboard", {
+        value: {
+          writeText(text: string) {
+            Object.assign(window, { copiedText: text });
+            return Promise.resolve();
+          },
+        },
+      });
+      if (stored && !sessionStorage.getItem("seeded")) {
+        sessionStorage.setItem("seeded", "1");
+        localStorage.setItem(
+          key,
+          JSON.stringify({
+            format: "unslide-notes",
+            version: 1,
+            documentId: id,
+            pageOrder: [],
+            pages: stored,
+          }),
+        );
+      }
+    },
+    { key: storageKey, stored: options.stored ?? null, id: documentId },
+  );
+  await page.goto(`${pathToFileURL(path).href}${options.fragment ?? ""}`);
+  return { page, problems };
+}
+
+/** Client rectangle of `text` inside the first element matching `selector`. */
+function textBox(page: Page, selector: string, text: string) {
+  return page.evaluate(
+    ({ selector, text }) => {
+      const element = document.querySelector(selector)!;
+      const node = Array.from(element.childNodes).find(
+        (child): child is Text => child instanceof Text && child.data.includes(text),
+      )!;
+      const range = document.createRange();
+      const at = node.data.indexOf(text);
+      range.setStart(node, at);
+      range.setEnd(node, at + text.length);
+      const box = range.getBoundingClientRect();
+      return { left: box.left, top: box.top, right: box.right, bottom: box.bottom };
+    },
+    { selector, text },
+  );
+}
+
+function elementBox(page: Page, selector: string) {
+  return page.evaluate((selector) => {
+    const box = document.querySelector(selector)!.getBoundingClientRect();
+    return { left: box.left, top: box.top, right: box.right, bottom: box.bottom };
+  }, selector);
+}
+
+/** The reader's first input: a pointer that moves. */
+async function wake(page: Page): Promise<void> {
+  await page.mouse.move(10, 10);
+  await page.mouse.move(14, 12);
+}
+
+async function dragOver(page: Page, selector: string, text: string): Promise<void> {
+  const box = await textBox(page, selector, text);
+  const y = (box.top + box.bottom) / 2;
+  await page.mouse.move(box.left + 1, y);
+  await page.mouse.down();
+  await page.mouse.move(box.right - 1, y, { steps: 8 });
+  await page.mouse.up();
+}
+
+function stored(page: Page): Promise<Record<string, ViewerNote[]>> {
+  return page.evaluate(
+    (key) => JSON.parse(localStorage.getItem(key) ?? "null")?.pages ?? {},
+    storageKey,
+  );
+}
+
+/** Marks and outlines drawn for notes, with the note boxes, in client pixels. */
+function drawn(page: Page) {
+  return page.evaluate(() => {
+    const shadow = document.querySelector("unslide-viewer")!.shadowRoot!;
+    const boxes = (selector: string) =>
+      Array.from(shadow.querySelectorAll(selector), (element) => {
+        const box = element.getBoundingClientRect();
+        return { left: box.left, top: box.top, right: box.right, bottom: box.bottom };
+      });
+    return {
+      marks: boxes(".mark"),
+      outlines: boxes(".outline"),
+      notes: boxes(".note"),
+      texts: Array.from(
+        shadow.querySelectorAll<HTMLTextAreaElement>(".note textarea"),
+        (n) => n.value,
+      ),
+    };
+  });
+}
+
+function pressed(page: Page, name: RegExp) {
+  return page.getByRole("button", { name }).getAttribute("aria-pressed");
+}
+
+function hoverLabel(page: Page) {
+  return page.evaluate(() => {
+    const shadow = document.querySelector("unslide-viewer")!.shadowRoot!;
+    const box = shadow.querySelector<HTMLElement>(".hover")!;
+    return box.hidden ? null : shadow.querySelector(".hover-label")!.textContent;
+  });
+}
+
+function near(actual: number, expected: number, tolerance = 1.5): void {
+  assert.ok(Math.abs(actual - expected) <= tolerance, `${actual} is not near ${expected}`);
+}
+
+test("the text tool attaches a note to a selection that follows it into presentation", async () => {
+  await scenario(async (browser, path) => {
+    const { page, problems } = await open(browser, path);
+    await wake(page);
+    await page.keyboard.press("t");
+    assert.equal(await pressed(page, /^Note on text/), "true");
+
+    await dragOver(page, '[data-unslide-page="summary"] p', "revenue grew");
+    // The note opens once the release settles, so wait for its editor.
+    await page.waitForFunction(
+      () =>
+        document.querySelector("unslide-viewer")?.shadowRoot?.activeElement instanceof
+        HTMLTextAreaElement,
+    );
+    await page.keyboard.insertText("Which regions?");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    assert.equal(await pressed(page, /^Note on text/), "false", "Esc leaves the tool");
+
+    const [note] = (await stored(page)).summary ?? [];
+    assert.deepEqual(note?.target, {
+      kind: "text",
+      quote: "revenue grew",
+      prefix: "Summary Costs grew slower. Net ",
+      suffix: " in every region. Gross margin 4",
+    });
+    assert.equal(note?.anchor, "revenue grew");
+
+    const check = async () => {
+      const text = await textBox(page, '[data-unslide-page="summary"] p', "revenue grew");
+      const { marks, notes, texts } = await drawn(page);
+      assert.deepEqual(texts, ["Which regions?"]);
+      assert.equal(marks.length, 1);
+      near(marks[0]!.left, text.left);
+      near(marks[0]!.right, text.right);
+      near(marks[0]!.top, text.top);
+      near(notes[0]!.left, text.right, 2);
+      near(notes[0]!.top, text.bottom, 2);
+    };
+    await check();
+
+    await page.keyboard.press("p");
+    await page.keyboard.press("Home");
+    await check();
+    await page.keyboard.press("Escape");
+
+    await page.reload();
+    await wake(page);
+    await check();
+    assert.deepEqual(problems, []);
+  });
+});
+
+test("the element tool detects, walks, and attaches to report elements", async () => {
+  await scenario(async (browser, path) => {
+    const { page, problems } = await open(browser, path);
+    await wake(page);
+    await page.keyboard.press("e");
+    assert.equal(await pressed(page, /^Note on element/), "true");
+
+    // The label inside the card is too small, so its card is detected.
+    const label = await textBox(page, ".card span", "Gross margin");
+    const point = { x: label.left + 4, y: (label.top + label.bottom) / 2 };
+    const hover = async () => {
+      await page.mouse.move(point.x + 1, point.y);
+      await page.mouse.move(point.x, point.y);
+    };
+    await hover();
+    assert.equal(await hoverLabel(page), "<div.card>");
+    await page.mouse.click(point.x, point.y);
+    await page.keyboard.insertText("Source?");
+    await page.keyboard.press("Escape");
+    const [note] = (await stored(page)).summary ?? [];
+    assert.deepEqual(note?.target, {
+      kind: "element",
+      selector: ":scope > div:nth-child(3) > div:nth-child(1)",
+    });
+    assert.equal(note?.anchor, "Gross margin 41.7%");
+
+    // The keys walk the tree; Enter attaches to what the label names.
+    await hover();
+    await page.keyboard.press("Shift+ArrowUp");
+    assert.equal(await hoverLabel(page), "<div.cards>");
+    await page.keyboard.press("Shift+ArrowUp");
+    assert.equal(await hoverLabel(page), "Page: click to place a note here");
+    await page.keyboard.press("Shift+ArrowDown");
+    assert.equal(await hoverLabel(page), "<h2>");
+    await page.keyboard.press("Shift+ArrowDown");
+    assert.equal(await hoverLabel(page), "<h2>", "a heading has no pickable child");
+    await page.keyboard.press("Enter");
+    await page.keyboard.insertText("Rename");
+    await page.keyboard.press("Escape");
+
+    // A click after walking attaches to the walked-to element, not the one below.
+    await hover();
+    await page.keyboard.press("Shift+ArrowUp");
+    await page.mouse.click(point.x, point.y);
+    await page.keyboard.insertText("Add a third card");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    assert.equal(await pressed(page, /^Note on element/), "false");
+    assert.equal(await hoverLabel(page), null);
+    assert.deepEqual(
+      // Stored in reading order.
+      ((await stored(page)).summary ?? []).map((item) => item.target),
+      [
+        { kind: "element", selector: ":scope > h2:nth-child(1)" },
+        { kind: "element", selector: ":scope > div:nth-child(3) > div:nth-child(1)" },
+        { kind: "element", selector: ":scope > div:nth-child(3)" },
+      ],
+    );
+
+    const card = await elementBox(page, ".card");
+    const row = await elementBox(page, ".cards");
+    const { outlines } = await drawn(page);
+    assert.equal(outlines.length, 3);
+    for (const [outline, box] of [
+      [outlines[0]!, card],
+      [outlines[2]!, row],
+    ] as const) {
+      // The outline sits 4 px outside the element.
+      near(outline.left, box.left - 4);
+      near(outline.right, box.right + 4);
+    }
+    assert.deepEqual(problems, []);
+  });
+});
+
+test("in presentation the element tool picks only the shown page", async () => {
+  await scenario(async (browser, path) => {
+    const { page, problems } = await open(browser, path, { fragment: "#present=detail" });
+    await wake(page);
+    await page.keyboard.press("e");
+    assert.equal(await hoverLabel(page), null, "the backdrop is not a page");
+    const heading = await elementBox(page, '[data-unslide-page="detail"] h2');
+    await page.mouse.click(heading.left + 10, (heading.top + heading.bottom) / 2);
+    await page.keyboard.insertText("Rename");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    assert.equal(
+      await page.evaluate(() =>
+        Boolean(document.querySelector("unslide-viewer")!.shadowRoot!.querySelector(".presenting")),
+      ),
+      true,
+      "Esc leaves the tool before presentation mode",
+    );
+    assert.deepEqual((await stored(page)).detail?.[0]?.target, {
+      kind: "element",
+      selector: ":scope > h2:nth-child(1)",
+    });
+
+    // A report link under the picker does not navigate.
+    await page.keyboard.press("e");
+    const link = await elementBox(page, '[data-unslide-page="detail"] a');
+    await page.mouse.click(link.left + 8, (link.top + link.bottom) / 2);
+    await page.keyboard.insertText("Link target");
+    await page.keyboard.press("Escape");
+    assert.equal(await page.evaluate(() => window.location.hash), "#present=detail");
+    assert.equal((await stored(page)).detail?.[1]?.target?.kind, "element");
+    assert.deepEqual(problems, []);
+  });
+});
+
+test("N attaches to selected text, and a selection across pages is refused", async () => {
+  await scenario(async (browser, path) => {
+    const { page, problems } = await open(browser, path);
+    await wake(page);
+    await dragOver(page, '[data-unslide-page="detail"] p', "fastest");
+    await page.keyboard.press("n");
+    await page.keyboard.insertText("Since when?");
+    await page.keyboard.press("Escape");
+    assert.equal((await stored(page)).detail?.[0]?.target?.kind, "text");
+
+    // A line break reads as a space, so words on either side stay apart, and
+    // hidden text is not part of what was selected.
+    await page.evaluate(() => {
+      const texts = Array.from(
+        document.querySelector('[data-unslide-page="detail"] p')!.childNodes,
+      ).filter((node): node is Text => node instanceof Text && node.data.trim() !== "");
+      const [before, after] = [texts[0]!, texts[texts.length - 1]!];
+      const range = document.createRange();
+      range.setStart(before, before.data.indexOf("north"));
+      range.setEnd(after, after.data.indexOf("held") + "held".length);
+      getSelection()!.removeAllRanges();
+      getSelection()!.addRange(range);
+    });
+    await page.keyboard.press("n");
+    await page.keyboard.insertText("Two lines");
+    await page.keyboard.press("Escape");
+    const lines = (await stored(page)).detail?.[1]?.target;
+    assert.equal(lines?.kind === "text" ? lines.quote : null, "north. Margins held");
+
+    await page.evaluate(() => {
+      const range = document.createRange();
+      range.setStart(document.querySelector('[data-unslide-page="summary"] p')!.firstChild!, 4);
+      range.setEnd(document.querySelector('[data-unslide-page="detail"] p')!.firstChild!, 7);
+      getSelection()!.removeAllRanges();
+      getSelection()!.addRange(range);
+    });
+    await page.keyboard.press("n");
+    assert.match(
+      await page.evaluate(
+        () =>
+          document.querySelector("unslide-viewer")!.shadowRoot!.querySelector(".toast")!
+            .textContent,
+      ),
+      /^Select text within one page/,
+    );
+    assert.equal((await drawn(page)).texts.length, 2);
+    assert.deepEqual(problems, []);
+  });
+});
+
+test("a note whose target is gone stays at its saved point and exports its target", async () => {
+  const note = (id: string, target: unknown) => ({
+    id,
+    text: `note ${id}`,
+    x: 0.25,
+    y: 0.5,
+    anchor: "Summary",
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    target,
+  });
+  await scenario(async (browser, path) => {
+    const { page, problems } = await open(browser, path, {
+      stored: {
+        summary: [
+          note("a", { kind: "text", quote: "no longer here", prefix: "", suffix: "" }),
+          note("b", { kind: "element", selector: ":scope > table:nth-child(9)" }),
+          note("c", { kind: "text", quote: "" }),
+          note("d", { kind: "text", quote: "grew", prefix: "Net revenue ", suffix: " in every" }),
+        ],
+      },
+    });
+    await wake(page);
+    const summary = await elementBox(page, '[data-unslide-page="summary"]');
+    const { marks, outlines, notes } = await drawn(page);
+    assert.equal(outlines.length, 0);
+    assert.equal(marks.length, 1, "only the quote still in the page is marked");
+    for (const box of notes.slice(0, 3)) {
+      near(box.left, summary.left + (summary.right - summary.left) * 0.25);
+      near(box.top, summary.top + (summary.bottom - summary.top) * 0.5);
+    }
+    // "grew" appears twice on the page; the saved context picks the second.
+    const first = await textBox(page, '[data-unslide-page="summary"] p', "Costs grew");
+    const second = await textBox(page, '[data-unslide-page="summary"] p', "revenue grew");
+    near(marks[0]!.right, second.right);
+    assert.ok(marks[0]!.left > first.right);
+
+    await page.keyboard.press("c");
+    await page.waitForFunction(() => "copiedText" in window);
+    const copied = await page.evaluate(
+      () => (window as unknown as { copiedText: string }).copiedText,
+    );
+    assert.match(copied, /^- on "no longer here": note a$/m);
+    assert.match(copied, /^- on <table> near "Summary": note b$/m);
+    assert.match(copied, /^- near "Summary": note c$/m);
+    assert.match(copied, /^- on "grew": note d$/m);
+
+    const downloadEvent = page.waitForEvent("download");
+    await page.keyboard.press("d");
+    const file = await readFile(await (await downloadEvent).path(), "utf8");
+    const parsed = parseNotes(file);
+    assert.equal(parsed.kind, "notes");
+    if (parsed.kind !== "notes") return;
+    const targets = (parsed.pages.get("summary") ?? []).map((item) => item.target?.kind ?? null);
+    assert.deepEqual(targets.sort(), ["element", "text", "text", null].sort());
+    assert.deepEqual(problems, []);
+  });
+});
+
+test("equal quote matches go to the saved point, and a replaced element is not outlined", async () => {
+  const note = (id: string, x: number, anchor: string, target: unknown) => ({
+    id,
+    text: `note ${id}`,
+    x,
+    y: 0.3,
+    anchor,
+    createdAt: "2026-01-01T00:00:00.000Z",
+    updatedAt: "2026-01-01T00:00:00.000Z",
+    target,
+  });
+  const grew = { kind: "text", quote: "grew", prefix: "", suffix: "" };
+  const heading = { kind: "element", selector: ":scope > h2:nth-child(1)" };
+  await scenario(async (browser, path) => {
+    const { page, problems } = await open(browser, path, {
+      stored: {
+        summary: [
+          note("left", 0.05, "grew", grew),
+          note("right", 0.95, "grew", grew),
+          note("same", 0.5, "Summary", heading),
+          // A rebuild put another heading at this path.
+          note("replaced", 0.5, "Overview", heading),
+        ],
+      },
+    });
+    await wake(page);
+    const first = await textBox(page, '[data-unslide-page="summary"] p', "Costs grew");
+    const second = await textBox(page, '[data-unslide-page="summary"] p', "revenue grew");
+    const { marks, outlines } = await drawn(page);
+    assert.equal(marks.length, 2);
+    near(marks[0]!.right, first.right);
+    near(marks[1]!.right, second.right);
+    assert.equal(outlines.length, 1, "only the unchanged heading is outlined");
+    assert.deepEqual(problems, []);
+  });
+});

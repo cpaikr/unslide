@@ -2,7 +2,7 @@
 
 ## Current
 
-_None._
+- [Viewer note targets and document mode](plans/viewer-note-targets.md)
 
 ## Plans
 
