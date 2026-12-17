@@ -86,9 +86,12 @@ function like any other module, and the script wrapper supplies an identity
 it. The function therefore must not reference imports or module scope.
 
 On the reader's first trusted input the viewer appends a shadow-root host to
-`<body>` for its toolbar, note layers, and element picker. Note layers sit
-over each page in document coordinates and are measured again on scroll,
-resize, load, and font loading; marks are placed as fractions of the page box,
+`<html>`, after `<body>` so report selectors such as `:last-child` keep
+matching, for its toolbar, note layers, and element picker. A pointer move
+counts as input only once its position changes, because browsers send moves
+at a resting pointer on load and after layout changes. Note layers sit over
+each page in document coordinates and are measured again on resize, load,
+font loading, and scrolling inside report elements; marks are placed as fractions of the page box,
 so the same code serves the scaled presented page. Presentation mode adds a
 backdrop, locks root scrolling, and transforms only the current page above the
 backdrop; pages are never moved in the DOM. This

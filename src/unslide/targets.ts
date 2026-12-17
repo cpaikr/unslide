@@ -30,8 +30,10 @@ export function pageText(page: Element): PageText {
     page,
     NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT,
     {
+      // Text the reader cannot see is not part of what they select.
       acceptNode: (node) =>
-        node instanceof Element && hidden.test(node.localName)
+        node instanceof Element &&
+        (hidden.test(node.localName) || view?.getComputedStyle(node).display === "none")
           ? NodeFilter.FILTER_REJECT
           : NodeFilter.FILTER_ACCEPT,
     },
@@ -125,14 +127,24 @@ export function quoteRange(
 
 /**
  * Finds a quote again: of its occurrences, the one whose surroundings best
- * match the saved context, as a range. Null when the text is gone.
+ * match the saved context, as a range. Among equally good matches, `distance`
+ * picks the closest, such as to the note's saved point. Null when the text is
+ * gone.
  */
 export function findQuote(
   index: PageText,
   target: { quote: string; prefix: string; suffix: string },
+  distance?: (range: Range) => number,
 ): Range | null {
   const { text, nodes, offsets } = index;
-  let best = -1;
+  const rangeAt = (at: number) => {
+    const last = at + target.quote.length - 1;
+    const range = nodes[at]!.ownerDocument.createRange();
+    range.setStart(nodes[at]!, offsets[at]!);
+    range.setEnd(nodes[last]!, offsets[last]! + 1);
+    return range;
+  };
+  let best: number[] = [];
   let bestScore = -1;
   for (let at = text.indexOf(target.quote); at >= 0; at = text.indexOf(target.quote, at + 1)) {
     let score = 0;
@@ -150,16 +162,16 @@ export function findQuote(
     }
     score += matched;
     if (score > bestScore) {
-      best = at;
+      best = [at];
       bestScore = score;
+    } else if (score === bestScore) {
+      best.push(at);
     }
   }
-  if (best < 0) return null;
-  const last = best + target.quote.length - 1;
-  const range = nodes[best]!.ownerDocument.createRange();
-  range.setStart(nodes[best]!, offsets[best]!);
-  range.setEnd(nodes[last]!, offsets[last]! + 1);
-  return range;
+  const ranges = best.map(rangeAt);
+  if (!distance || ranges.length < 2) return ranges[0] ?? null;
+  const distances = ranges.map(distance);
+  return ranges[distances.indexOf(Math.min(...distances))] ?? null;
 }
 
 /**
@@ -218,7 +230,7 @@ export function textRects(range: Range): DOMRect[] {
 /**
  * The element a reader most likely means at a pointer target: the deepest one
  * at least 20 px wide and tall, or an SVG shape at least 20 px long such as a
- * chart line, otherwise its nearest such ancestor; the page when none
+ * chart line, even a straight one, otherwise its nearest such ancestor; the page when none
  * qualifies. The rule follows the live mode of impeccable
  * (github.com/pbakaus/impeccable, Apache-2.0), with the SVG allowance added.
  */
@@ -233,7 +245,8 @@ export function detectElement(page: Element, hit: Element): Element {
     const box = current.getBoundingClientRect();
     const long = Math.max(box.width, box.height);
     const short = Math.min(box.width, box.height);
-    if (long >= 20 && (short >= 20 || (current instanceof SVGElement && short > 0.5))) {
+    // A straight SVG line has no height or width of its own, only its stroke.
+    if (long >= 20 && (short >= 20 || current instanceof SVGElement)) {
       return current;
     }
   }

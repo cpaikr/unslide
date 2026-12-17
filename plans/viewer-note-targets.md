@@ -118,6 +118,15 @@ None.
   focus survives entering and leaving presentation.
 - Accepted as is: another tab's save redraws all shown notes, which costs one
   page-text pass per page with a text note.
+- PR review: Linux CI showed Chromium sending a trusted pointer move at the
+  resting pointer on load, which woke the viewer during capture. A move now
+  counts only once the position changes; a probe in Linux Chromium confirms
+  capture leaves the viewer dormant. CodeRabbit's findings led to mounting the
+  host after `<body>`, leaving out `display: none` text, rejecting blank
+  quotes, breaking quote ties by the saved point, checking an element
+  target's text against its anchor, picking straight SVG lines, re-picking on
+  scroll, refusing selections across a nested page, letting clicks pass an
+  idle toolbar, and leaving full screen when presentation ends mid-request.
 
 ## Next action
 

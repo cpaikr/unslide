@@ -329,6 +329,8 @@ export function viewerClient(config: ViewerConfig, format: NotesFormat): void {
   transition: opacity 220ms cubic-bezier(0.16, 1, 0.3, 1), transform 220ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 .toolbar.idle:not(:hover):not(:focus-within) { opacity: 0; transform: translateY(8px); }
+/* A faded toolbar must not take clicks or taps meant for the report under it. */
+.toolbar.idle:not(:focus-within) { pointer-events: none; }
 button {
   all: unset;
   box-sizing: border-box;
@@ -1080,6 +1082,18 @@ svg {
     return element;
   }
 
+  /**
+   * The element at a saved path, when it is still the one the note was made
+   * on: a rebuild that removes an earlier sibling hands its path to another
+   * element. An element with text must still read as the note's anchor.
+   */
+  function sameElement(page: HTMLElement, selector: string, anchor: string): Element | null {
+    const element = format.findElement(page, selector);
+    if (!element) return null;
+    const own = snippet(format.pageText(element).text);
+    return own === "" || own === anchor ? element : null;
+  }
+
   /** Draws every shown note with its target, then focuses `focusId`'s editor. */
   function renderNotes(focusId?: string): void {
     if (!shell) return;
@@ -1096,19 +1110,29 @@ svg {
       pageLayers.set(page, layer);
       shell.layers.append(layer);
       const text = list.some((note) => note.target?.kind === "text") ? format.pageText(page) : null;
+      const box = page.getBoundingClientRect();
       for (const note of list) {
         const marks = document.createElement("div");
         marks.className = "marks";
         const element = noteElement(pageId, note, marks);
         layer.append(marks, element);
         const target = note.target;
+        // Equal matches of a quote are told apart by the note's saved point.
+        const distance = (range: Range) => {
+          const end = range.getBoundingClientRect();
+          return Math.hypot(
+            (end.right - box.left) / box.width - note.x,
+            (end.bottom - box.top) / box.height - note.y,
+          );
+        };
         placed.push({
           note,
           page,
           element,
           marks,
-          range: target?.kind === "text" && text ? format.findQuote(text, target) : null,
-          target: target?.kind === "element" ? format.findElement(page, target.selector) : null,
+          range: target?.kind === "text" && text ? format.findQuote(text, target, distance) : null,
+          target:
+            target?.kind === "element" ? sameElement(page, target.selector, note.anchor) : null,
         });
       }
     }
@@ -1234,6 +1258,9 @@ svg {
     const end = pageAt(range.endContainer);
     if (!start && !end) return null;
     if (start !== end || !start) return "pages";
+    // A page marked inside this one may lie between the ends.
+    const inner = start.querySelectorAll(pageSelector);
+    if (Array.from(inner).some((page) => range.intersectsNode(page))) return "pages";
     if (presentation && start !== presentation.pages[presentation.index]) return null;
     return { page: start, range };
   }
@@ -1784,7 +1811,9 @@ svg {
     chrome.append(toast, toolbar);
     ui.append(layers, picker, hoverBox, chrome);
     shadow.append(style, ui);
-    document.body.append(host);
+    // After <body>, not in it: a new last child of <body> would change which
+    // report elements match selectors such as `main:last-child`.
+    document.documentElement.append(host);
 
     shell = {
       host,
@@ -1818,6 +1847,12 @@ svg {
     document.addEventListener(
       "scroll",
       (event) => {
+        // Content moved under a resting pointer: the element tool now points
+        // at what is there, and a pick walked with the keys no longer holds.
+        if (tool === "element" && pointer) {
+          walkedFrom = null;
+          picked = pickAt(pointer.x, pointer.y);
+        }
         // Layers scroll with the document, so window scrolling moves only the
         // fixed hover box; scrolling inside report elements moves targets.
         if (!presentation && event.target === document) showPick();
@@ -1951,11 +1986,18 @@ svg {
     if (document.fullscreenElement) {
       document.exitFullscreen().catch(() => undefined);
     } else if (document.documentElement.requestFullscreen) {
-      presentation.enteredFullscreen = true;
-      document.documentElement.requestFullscreen().catch(() => {
-        if (presentation) presentation.enteredFullscreen = false;
-        showToast("Full screen is not available here.");
-      });
+      const requester = presentation;
+      requester.enteredFullscreen = true;
+      document.documentElement.requestFullscreen().then(
+        () => {
+          // Presentation ended while the request was pending.
+          if (presentation !== requester) document.exitFullscreen().catch(() => undefined);
+        },
+        () => {
+          requester.enteredFullscreen = false;
+          showToast("Full screen is not available here.");
+        },
+      );
     }
   }
 
@@ -2116,10 +2158,20 @@ svg {
   }
 
   // Only the reader's own input wakes the viewer: events a report or a tool
-  // dispatches from script leave the document as authored.
+  // dispatches from script leave the document as authored. Browsers also
+  // send trusted pointer moves where the pointer already is, on load or after
+  // layout changes, so a move counts only once the position changes.
   const inputEvents = ["pointermove", "pointerdown", "touchstart", "wheel"];
+  let restingAt: { x: number; y: number } | null = null;
   const wakeOnInput = (event: Event) => {
-    if (!event.isTrusted || !ensureShell()) return;
+    if (!event.isTrusted) return;
+    if (event instanceof PointerEvent && event.type === "pointermove") {
+      const at = { x: event.clientX, y: event.clientY };
+      const moved = restingAt !== null && (restingAt.x !== at.x || restingAt.y !== at.y);
+      restingAt = at;
+      if (!moved) return;
+    }
+    if (!ensureShell()) return;
     for (const type of inputEvents) document.removeEventListener(type, wakeOnInput, true);
   };
   for (const type of inputEvents) {

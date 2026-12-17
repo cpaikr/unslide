@@ -181,7 +181,7 @@ export function parseNotes(raw: string): ParsedNotes {
         target !== null &&
         target.kind === "text" &&
         typeof target.quote === "string" &&
-        target.quote !== "" &&
+        target.quote.trim() !== "" &&
         typeof target.prefix === "string" &&
         typeof target.suffix === "string";
       const elementTarget =

@@ -289,9 +289,27 @@ test("a plain load leaves the document untouched until the reader's first input"
       assert.equal(await withoutScript(), plainMarkup);
       assert.equal((await snapshot(viewer.page)).shown, false);
 
-      // The first input adds only the viewer's host element.
+      // Browsers send trusted moves where the pointer already rests, on load
+      // or after layout changes; those are not input either.
+      await viewer.page.mouse.move(0, 0);
+      await viewer.page.mouse.move(0, 0);
+      assert.equal((await snapshot(viewer.page)).shown, false);
+      const lastInBody = () =>
+        viewer.page.evaluate(() => document.body.lastElementChild?.outerHTML.slice(0, 60));
+      const bodyEnd = await lastInBody();
+
+      // The first input adds only the viewer's host element, after <body>,
+      // so report selectors such as `:last-child` keep matching.
       await viewer.page.mouse.move(40, 40);
       assert.equal((await snapshot(viewer.page)).shown, true);
+      assert.equal(await lastInBody(), bodyEnd);
+      assert.equal(
+        await viewer.page.evaluate(
+          () =>
+            document.querySelector("unslide-viewer")?.parentElement === document.documentElement,
+        ),
+        true,
+      );
       assert.equal((await snapshot(viewer.page)).active, false);
       await viewer.page.keyboard.press("ArrowRight");
       assert.equal(

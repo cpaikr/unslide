@@ -594,9 +594,12 @@ test("notes parsing reports what it cannot keep", () => {
 
   // A target that does not hold is dropped; its note stays at its point.
   const targeted = (target: unknown) => {
-    const result = parse({ pages: { one: [{ ...note, id: "n", target }] } });
+    const result = parse({ pages: { one: [{ ...note, id: "n", x: 0.4, y: 0.6, target }] } });
     assert.ok(result.kind === "notes");
-    return { dropped: result.dropped, target: result.pages.get("one")?.[0]?.target };
+    const [kept] = result.pages.get("one") ?? [];
+    assert.ok(kept, "the note is kept");
+    assert.deepEqual([kept.x, kept.y], [0.4, 0.6]);
+    return { dropped: result.dropped, target: kept.target };
   };
   const text = { kind: "text", quote: "grew", prefix: "Net ", suffix: " in" };
   assert.deepEqual(targeted({ ...text, extra: 1 }), { dropped: 0, target: text });
@@ -605,6 +608,7 @@ test("notes parsing reports what it cannot keep", () => {
   for (const invalid of [
     "text",
     { kind: "text", quote: "", prefix: "", suffix: "" },
+    { kind: "text", quote: " \n ", prefix: "", suffix: "" },
     { kind: "text", quote: "q", prefix: 1, suffix: "" },
     { kind: "element", selector: "div > p" },
     { kind: "element", selector: ":scope > div:nth-child(1), body" },
@@ -651,6 +655,7 @@ test("Ctrl+S is the report's own until the reader uses the page", async () => {
     assert.equal(await page.evaluate(() => document.querySelector("unslide-viewer")), null);
 
     await page.mouse.move(20, 20);
+    await page.mouse.move(24, 22);
     // A note on selected text keeps its target in the file and in unslide notes.
     await page.evaluate(() => {
       const range = document.createRange();

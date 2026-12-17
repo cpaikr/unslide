@@ -78,8 +78,11 @@ behave as without it. The viewer does not change the page model above.
 - The viewer starts on the reader's first pointer, touch, wheel, or key input,
   or on a presentation fragment. Only input the browser marks as trusted
   counts; events dispatched from script, including a script scrolling the
-  page, leave it dormant. Starting appends one shadow-root host to `<body>`
-  and shows the toolbar over the scrolling document (document mode).
+  page, leave it dormant. A pointer move counts only once the pointer's
+  position changes, since browsers also send moves where the pointer already
+  rests, for example on load. Starting appends one shadow-root host to
+  `<html>` after `<body>`, so selectors on body children keep matching, and
+  shows the toolbar over the scrolling document (document mode).
 - Once started, the viewer handles these keys outside form fields and
   without Ctrl, Meta, or Alt, unless a report handler already called
   `preventDefault`: `N`, `T`, `E`, `H`, `C`, and `D` in both modes, `P` in
@@ -194,15 +197,19 @@ A note made on selected text or on a report element records what it is about:
 { "kind": "element", "selector": ":scope > div:nth-child(3) > div:nth-child(1)" }
 ```
 
-- A text target's `quote` is the selected text of one page, nonempty, with
-  whitespace runs collapsed to single spaces and a boundary between block
-  elements read as a space. `prefix` and `suffix` hold up to 32 characters of
-  the page text, collapsed the same way, before and after it. The viewer finds
-  the quote again in the page's text and, of several occurrences, picks the
-  one whose surroundings match the most context.
+- A text target's `quote` is the selected visible text of one page, not
+  blank, with whitespace runs collapsed to single spaces and a line break or a
+  boundary of any box that is not plain inline read as a space. Text in
+  `display: none` subtrees is left out. `prefix` and `suffix` hold up to 32
+  characters of the page text, collapsed the same way, before and after it.
+  The viewer finds the quote again in the page's text and, of several
+  occurrences, picks the one whose surroundings match the most context, or of
+  equally good ones the one closest to the note's point.
 - An element target's `selector` is a path of `:scope > tag:nth-child(n)`
   steps from the page element to the target element, which the viewer
-  resolves with `querySelector` on the page.
+  resolves with `querySelector` on the page. When the element found there has
+  text that no longer reads as the note's `anchor`, a rebuild has put another
+  element at that path, and the note stays at its point.
 - `x` and `y` remain required. They place a note whose target no longer
   resolves after a rebuild, and they let a reader that does not know `target`
   keep the note at a point; such a reader drops `target` when it rewrites the
