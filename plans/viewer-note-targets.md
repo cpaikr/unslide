@@ -69,6 +69,44 @@ mode, note tools, and export are one click or key away.
   script like the notes-format functions, so browser tests can call them
   directly.
 
+### Revision after the first manual check
+
+Decided with the user on 2026-12-17 after trying the merged viewer:
+
+- Notes panel: every note lives in a panel on the right, like the comments
+  pane of a slide editor, grouped by page in reading order. Each entry carries
+  a small icon for its kind (text, element, or point). On the page, text
+  targets keep their highlight and element targets their outline, and a note
+  without a target shows a numbered pin at its `x`/`y`. Hovering or focusing
+  an entry lights its mark; activating an entry scrolls its target into view.
+  The panel replaces notes drawn over the page. `H` shows or hides the panel
+  together with the marks.
+- Presentation mode fits the page into the width left beside the panel. In
+  document mode the panel overlays the right edge and follows the page in
+  view, since the report owns its layout. At narrow widths the panel is a
+  sheet from the bottom.
+- Tools: `V` select (no tool), `T` text, `E` element, shown as one segmented
+  group of three icon buttons that always shows the current tool; at narrow
+  widths it collapses to one button with a menu. `N` stays add note.
+- Pages: `J` and `K` go to the next and previous page in both modes; in
+  document mode they scroll the next or previous page's top into view.
+- Element depth: Shift+wheel walks to the parent or child element in both
+  modes, alongside Shift+Up and Shift+Down. The plain wheel keeps scrolling.
+- Second check, same day: the panel lists only the notes of the pages in view,
+  with how many notes earlier and later pages hold and a button to go there;
+  Shift+`J` and Shift+`K` go to the next and previous note; `B` replaces `H`
+  (the sidebar key of editors), one key per action; the toolbar stays in
+  document mode and, while presenting, fades only when the reader is not
+  working (no tool on, no note being edited, no menu open); a hint above the
+  toolbar shows the active tool's keys, and `?` lists every key; the plain
+  wheel turns pages while presenting; walking down the element tree goes back
+  toward the element under the pointer.
+- No shadcn: the viewer stays a self-contained script without React at run
+  time (D7). The panel and toolbar borrow its visual conventions in the
+  viewer's own CSS: neutral surfaces, radius, focus rings, segmented group,
+  menu, and bottom sheet.
+- The notes format does not change.
+
 ## Scope
 
 1. Notes format: `target` parsing, validation, export, and `unslide notes`.
@@ -128,7 +166,30 @@ None.
   scroll, refusing selections across a nested page, letting clicks pass an
   idle toolbar, and leaving full screen when presentation ends mid-request.
 
+- Revision implemented on `feat/viewer-notes-panel`: cards in a panel (a
+  bottom sheet below 640 px) replace notes drawn on the page; notes without a
+  resolved target are numbered pins at their point; presentation fits the page
+  beside the panel; the panel follows the page in view in document mode; the
+  Select, Text, and Element group (a menu below 640 px); `V`, `J`, `K`, and
+  Shift+wheel. Until the reader shows or hides the panel, it is shown exactly
+  when there are notes, so a report without notes opens without it.
+  `tests/viewer-targets.test.tsx` covers the panel, pins, its toggle key, `V`, `J`/`K`
+  in both modes, Shift+wheel, the narrow menu, and the bottom sheet.
+
+- An independent review of the revision led to these changes: the presented
+  page fits against the panel's offsets, which ignore its entering animation;
+  presentation's focus guard follows the viewer's own controls in DOM order,
+  so Tab reaches the panel; pins renumber after a deletion; deleting a note
+  moves focus to its neighbour and closing the panel to its toolbar button;
+  a panel the reader did not open closes with the last note; the panel button
+  keeps one label with a pressed state; the tool menu takes Home and End and
+  closes on resize; notes of an unmatched page get no pin number.
+
+- The second check's changes are on the same branch (PR #34):
+  `tests/viewer-targets.test.tsx` covers the panel's pages in view with its
+  earlier and later counts, Shift+`J`/`K`, the key list, `B`, the walk toward
+  the pointer, wheel paging, and the toolbar's fading rules.
+
 ## Next action
 
-Finish validation (proof reports, screenshots, manual check in desktop
-Chrome), then open the PR.
+The user's next manual check in desktop Chrome, then merge PR #34.
