@@ -1,6 +1,7 @@
 ---
 name: consult-mytech
 description: "Consult mytech technical preferences to guide a coding task or assess a project's alignment. Explicit invocation only."
+disable-model-invocation: true
 ---
 
 # Consult Mytech
