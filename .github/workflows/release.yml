@@ -26,7 +26,7 @@ jobs:
   metadata:
     name: Resolve release source
     if: github.event_name == 'workflow_dispatch' && github.actor == 'sjunepark' && github.triggering_actor == 'sjunepark'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     outputs:
       source_tag: ${{ steps.source.outputs.source_tag }}
       source_sha: ${{ steps.source.outputs.source_sha }}
@@ -137,7 +137,7 @@ jobs:
   bundle:
     name: Validate and assemble bundle
     if: github.event_name == 'workflow_dispatch' && github.actor == 'sjunepark' && github.triggering_actor == 'sjunepark'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     needs: metadata
     timeout-minutes: 45
 
@@ -179,7 +179,7 @@ jobs:
   certify:
     name: Certify bundle in a clean consumer
     if: github.event_name == 'workflow_dispatch' && github.actor == 'sjunepark' && github.triggering_actor == 'sjunepark'
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     needs: [metadata, bundle]
     timeout-minutes: 20
 
@@ -210,7 +210,7 @@ jobs:
   github_release:
     name: Publish GitHub Release
     if: github.event_name == 'workflow_dispatch' && github.actor == 'sjunepark' && github.triggering_actor == 'sjunepark' && needs.metadata.outputs.source_tag != ''
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     needs: [metadata, certify]
     permissions:
       contents: write
@@ -266,7 +266,7 @@ jobs:
   published:
     name: Install published release by URL
     if: github.event_name == 'workflow_dispatch' && github.actor == 'sjunepark' && github.triggering_actor == 'sjunepark' && needs.metadata.outputs.source_tag != ''
-    runs-on: ubuntu-latest
+    runs-on: blacksmith-2vcpu-ubuntu-2404
     needs: [metadata, github_release]
     timeout-minutes: 20
 
