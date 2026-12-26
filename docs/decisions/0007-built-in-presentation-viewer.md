@@ -65,7 +65,10 @@ manner of impeccable's live mode. Targets are an optional field of notes
 format v1 beside the required point, so an older reader keeps such notes at
 their point. Capture and export send no input, so they still never start the
 viewer. [Viewer note targets](../../plans/viewer-note-targets.md) holds the
-detailed decisions.
+detailed decisions. After a first manual check the same day, notes moved from
+the page into a side panel, with numbered pins on the page for notes without
+a target, and the plan's revision section records the keys and tools that
+came with it.
 
 Starting on any input was chosen over a separate key for document mode: a
 reader who opens the file expects the toolbar without learning a key first,

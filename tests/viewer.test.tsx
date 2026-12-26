@@ -880,7 +880,9 @@ test("notes saved in another tab are adopted instead of overwritten", async () =
           document.querySelector("unslide-viewer")?.shadowRoot?.querySelectorAll(".note").length ===
           1,
       );
-      await second.mouse.dblclick(viewport.width / 2, 100);
+      // The page now shares the screen with the notes panel.
+      const alpha = await second.locator('[data-unslide-page="alpha"]').boundingBox();
+      await second.mouse.dblclick(alpha!.x + alpha!.width / 2, alpha!.y + 40);
       await second.keyboard.type("From the second tab");
       await second.keyboard.press("Escape");
       const stored = await second.evaluate(
@@ -1098,7 +1100,12 @@ section[data-unslide-page] {
           .shadowRoot!.querySelector(".page-layer")!
           .getBoundingClientRect();
         const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+        // The panel's own offset, without its entering animation.
+        const panel = document
+          .querySelector("unslide-viewer")!
+          .shadowRoot!.querySelector<HTMLElement>(".panel")!;
         return {
+          area: panel.offsetLeft,
           box: [box.left, box.top, box.width, box.height],
           layer: [layer.left, layer.top, layer.width, layer.height],
           onTop: hit !== null && beta.contains(hit),
@@ -1111,7 +1118,8 @@ section[data-unslide-page] {
         ),
       );
       const [left = 0, top = 0, width = 0, height = 0] = placement.box;
-      assert.ok(Math.abs(left + width / 2 - viewport.width / 2) < 1);
+      // Centered in the space beside the notes panel.
+      assert.ok(Math.abs(left + width / 2 - placement.area / 2) < 1);
       assert.ok(Math.abs(top + height / 2 - viewport.height / 2) < 1);
       assert.ok(Math.abs(width / height - 480 / 300) < 0.01, "no report rotation or skew remains");
       assert.equal(placement.onTop, true, "the page sits above the backdrop");
