@@ -190,6 +190,12 @@ None.
   earlier and later counts, Shift+`J`/`K`, the key list, `B`, the walk toward
   the pointer, wheel paging, and the toolbar's fading rules.
 
+- Document-mode fixes for PR #34: note editors size to their content when
+  hidden groups come into view. Revealing a target scrolls horizontally if
+  needed and moves the panel to the left if the document cannot scroll far
+  enough. `tests/viewer-targets.test.tsx` checks multiline notes, both scroll
+  directions, and the fallback without a change to report geometry.
+
 ## Next action
 
 The user's next manual check in desktop Chrome, then merge PR #34.

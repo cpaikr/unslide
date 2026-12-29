@@ -221,9 +221,12 @@ except while a tool is on or a note is being edited.
 Notes are listed in a panel on the right, by page; on narrow screens it is a
 sheet along the bottom. The panel lists the notes of the pages on screen, and
 says how many notes earlier and later pages hold, with a button to go there.
-While presenting, the page fits beside the panel; in the scrolling document the
-panel covers the report's right edge. On the page, a note on text highlights it, a note on
-an element outlines it, and any other note is a numbered pin; the icon or
+While presenting, the page fits beside the panel. In the scrolling document
+the panel covers the report's right edge. If scrolling cannot uncover a
+target behind the panel, the panel moves to the left.
+
+On the page, a note on text highlights it, a note on an element outlines
+it, and any other note is a numbered pin. The icon or
 number at a card's corner says which. Hover a card to light up what it is
 about, click its footer to scroll there, and click a pin to edit its note.
 Delete a note with its card's delete button or by clearing its text. Notes

@@ -497,6 +497,11 @@ kbd {
   animation: slide 220ms cubic-bezier(0.16, 1, 0.3, 1);
 }
 .ui.panel-open .chrome { right: calc(var(--panel-width) + 12px); }
+/* At the document's right edge there may be no room to scroll a target clear. */
+@media (width > 640px) {
+  .ui.panel-left .panel { left: 12px; right: auto; }
+  .ui.panel-left.panel-open .chrome { left: calc(var(--panel-width) + 12px); right: 0; }
+}
 .panel-head {
   display: flex;
   align-items: center;
@@ -572,6 +577,8 @@ kbd {
   all: unset;
   box-sizing: border-box;
   display: block;
+  /* Size on layout, including when a previously hidden page group appears. */
+  field-sizing: content;
   width: 100%;
   min-height: 40px;
   padding: 10px 34px 4px 12px;
@@ -1166,7 +1173,6 @@ kbd {
       shell.frame = undefined;
       layout();
       measure();
-      autosizeNotes();
       filterPanel();
     });
   }
@@ -1261,21 +1267,6 @@ kbd {
     });
   }
 
-  function autosize(textarea: HTMLTextAreaElement): void {
-    textarea.style.height = "auto";
-    textarea.style.height = `${textarea.scrollHeight}px`;
-  }
-
-  /** Fits every shown note to its text, reading all heights before writing any. */
-  function autosizeNotes(): void {
-    const editors = placed.flatMap((item) => item.element.querySelector("textarea") ?? []);
-    for (const editor of editors) editor.style.height = "auto";
-    const heights = editors.map((editor) => editor.scrollHeight);
-    editors.forEach((editor, index) => {
-      editor.style.height = `${heights[index]}px`;
-    });
-  }
-
   function removeNote(pageId: string, note: ViewerNote): void {
     const remaining = (notes.get(pageId) ?? []).filter((candidate) => candidate.id !== note.id);
     if (remaining.length > 0) notes.set(pageId, remaining);
@@ -1330,7 +1321,6 @@ kbd {
     textarea.addEventListener("input", () => {
       note.text = textarea.value;
       note.updatedAt = changeTime(note);
-      autosize(textarea);
       // Cleared text is a deletion at once, so an older copy cannot return.
       saveNote(pageId, note.id, note.text.trim() === "" ? note.updatedAt : note);
     });
@@ -1424,10 +1414,10 @@ kbd {
 
   /**
    * Scrolls a note's target into view, through report elements that scroll
-   * too, or its pin; then clear of a bottom sheet.
+   * too, or its pin, keeping it clear of the notes panel.
    */
   function reveal(marks: HTMLElement): void {
-    if (presentation || !marks.isConnected) return;
+    if (!shell || presentation || !marks.isConnected) return;
     const item = placed.find((candidate) => candidate.marks === marks);
     const target = item?.range ?? item?.target ?? null;
     // Report elements that scroll may clip the target; the window comes last.
@@ -1439,11 +1429,34 @@ kbd {
     }
     const shape = (target ?? marks.firstElementChild)?.getBoundingClientRect();
     if (!shape) return;
-    const panel = shell && !shell.panel.hidden ? shell.panel : null;
-    const bottom = panel && panel.offsetLeft <= 1 ? panel.offsetTop : window.innerHeight;
-    if (shape.top >= 0 && shape.bottom <= bottom) return;
+    const { panel, ui } = shell;
+    const root = document.documentElement;
+    const sheet = panel.offsetLeft <= 1;
+    const bottom = sheet ? panel.offsetTop : root.clientHeight;
+    // Prefer scrolling. If the target would still be under the panel at
+    // maximum scroll, move only the viewer controls to the opposite edge.
+    const inset = sheet
+      ? 0
+      : ui.classList.contains("panel-left")
+        ? panel.offsetLeft + panel.offsetWidth
+        : root.clientWidth - panel.offsetLeft;
+    // Leave room for an element outline or the pin growing on focus.
+    const gap = 6;
+    const onLeft =
+      !sheet &&
+      shape.right + window.scrollX + gap > root.scrollWidth - inset &&
+      shape.left + window.scrollX >= inset;
+    ui.classList.toggle("panel-left", onLeft);
+    const left = (onLeft ? inset : 0) + gap;
+    const right = root.clientWidth - (onLeft ? 0 : inset) - gap;
+    // Nearest edge, keeping the start visible for a target wider than the gap.
+    const dx = Math.min(shape.left - left, Math.max(0, shape.right - right));
+    const dy =
+      shape.top >= 0 && shape.bottom <= bottom ? 0 : shape.top + shape.height / 2 - bottom / 2;
+    if (!dx && !dy) return;
     window.scrollBy({
-      top: shape.top + shape.height / 2 - bottom / 2,
+      left: dx,
+      top: dy,
       behavior: reducedMotion() ? "auto" : "smooth",
     });
   }
@@ -1522,6 +1535,7 @@ kbd {
     const changed = shell.panel.hidden !== notesHidden;
     shell.panel.hidden = notesHidden;
     shell.ui.classList.toggle("panel-open", !notesHidden);
+    if (notesHidden) shell.ui.classList.remove("panel-left");
     return changed;
   }
 
@@ -1617,7 +1631,6 @@ kbd {
     }
     refreshPanel();
     measure();
-    autosizeNotes();
     markCurrentNote();
     const created = placed.find((item) => item.note.id === focusId)?.element;
     if (created) {
@@ -3182,6 +3195,7 @@ kbd {
     const backdrop = document.createElement("div");
     backdrop.className = "backdrop";
     ui.ui.prepend(backdrop);
+    ui.ui.classList.remove("panel-left");
     ui.ui.classList.add("presenting");
     const counter = document.createElement("span");
     counter.className = "counter";

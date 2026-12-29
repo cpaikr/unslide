@@ -747,6 +747,80 @@ function pointNote(id: string, text: string, y: number) {
   };
 }
 
+test("a multiline note fits when its hidden page scrolls into view", async () => {
+  await scenario(async (browser, path) => {
+    const text = "One\nTwo\nThree\nFour\nFive\n" + "Long review comment. ".repeat(5);
+    const { page, problems } = await open(browser, path, {
+      stored: { detail: [pointNote("later", text, 0.3)] },
+    });
+    await page.setViewportSize({ width: 1200, height: 300 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await wake(page);
+    const editor = page.locator("unslide-viewer .note textarea");
+    await editor.waitFor({ state: "attached" });
+    assert.equal(await editor.isVisible(), false);
+    await page.keyboard.press("j");
+    await editor.waitFor({ state: "visible" });
+    assert.equal(await editor.inputValue(), text);
+    assert.ok(await editor.evaluate((el) => el.clientHeight >= el.scrollHeight));
+    await page.setViewportSize({ width: 360, height: 600 });
+    assert.ok(await editor.evaluate((el) => el.clientHeight >= el.scrollHeight));
+    assert.deepEqual(problems, []);
+  });
+});
+
+test("revealing a pin scrolls horizontally or moves the panel at the document edge", async () => {
+  await scenario(async (browser, path) => {
+    const { page, problems } = await open(browser, path, {
+      stored: {
+        summary: [
+          { ...pointNote("right", "Right edge", 0.2), x: 0.9 },
+          { ...pointNote("left", "Left edge", 0.4), x: 0.01 },
+        ],
+      },
+    });
+    await page.setViewportSize({ width: 800, height: 600 });
+    await page.emulateMedia({ reducedMotion: "reduce" });
+    await wake(page);
+    const report = page.locator('[data-unslide-page="summary"]');
+    const original = await report.boundingBox();
+    const panel = page.locator("unslide-viewer .panel");
+    const pins = page.locator("unslide-viewer .pin");
+    const right = (await pins.first().boundingBox())!;
+    assert.ok(right.x > (await panel.boundingBox())!.x);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 800);
+    await page.locator("unslide-viewer .note-foot").first().click();
+    const moved = (await panel.boundingBox())!;
+    assert.ok(moved.x + moved.width <= right.x);
+    assert.deepEqual(await report.boundingBox(), original);
+    const editor = page.getByRole("textbox").first();
+    assert.ok(await editor.evaluate((el) => el.matches(":focus")));
+    await page.keyboard.insertText("Edited ");
+    assert.match(await editor.inputValue(), /Edited /);
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("p");
+    const fitted = (await report.boundingBox())!;
+    assert.ok(fitted.x + fitted.width <= (await panel.boundingBox())!.x);
+    await page.keyboard.press("Escape");
+
+    // With spare scroll range, the panel can stay on the right.
+    await page.addStyleTag({ content: "main { width: 1400px; }" });
+    await page.setViewportSize({ width: 820, height: 600 });
+    await page.waitForFunction(() => {
+      const pin = document.querySelector("unslide-viewer")!.shadowRoot!.querySelector(".pin")!;
+      return pin.getBoundingClientRect().left > innerWidth;
+    });
+    await page.keyboard.press("Shift+J");
+    assert.ok((await pins.last().boundingBox())!.x < 0);
+    assert.ok(await page.evaluate(() => window.scrollX > 0));
+    const revealed = (await pins.first().boundingBox())!;
+    assert.ok(revealed.x + revealed.width <= (await panel.boundingBox())!.x + 1);
+    await page.keyboard.press("Shift+J");
+    assert.ok((await pins.last().boundingBox())!.x >= 0);
+    assert.deepEqual(problems, []);
+  });
+});
+
 test("the panel lists the pages in view; Shift+J and Shift+K go to notes; ? lists the keys", async () => {
   await scenario(async (browser, path) => {
     const { page, problems } = await open(browser, path, {
