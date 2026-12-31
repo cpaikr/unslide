@@ -196,6 +196,7 @@ None.
   enough. `tests/viewer-targets.test.tsx` checks multiline notes, both scroll
   directions, and the fallback without a change to report geometry.
 
-## Next action
+## Outcome of review
 
-The user's next manual check in desktop Chrome, then merge PR #34.
+The user approved the viewer for merge and release after the desktop Chrome
+review step. The viewer work is complete.
