@@ -87,14 +87,14 @@ it. The function therefore must not reference imports or module scope.
 
 On the reader's first trusted input the viewer appends a shadow-root host to
 `<html>`, after `<body>` so report selectors such as `:last-child` keep
-matching, for its toolbar, note layers, and element picker. A pointer move
+matching, for its toolbar, notes panel, note layers, and element picker. A pointer move
 counts as input only once its position changes, because browsers send moves
 at a resting pointer on load and after layout changes. Note layers sit over
 each page in document coordinates and are measured again on resize, load,
 font loading, and scrolling inside report elements; marks are placed as fractions of the page box,
 so the same code serves the scaled presented page. Presentation mode adds a
 backdrop, locks root scrolling, and transforms only the current page above the
-backdrop; pages are never moved in the DOM. This
+backdrop, fitted into the space the notes panel leaves; pages are never moved in the DOM. This
 requires page ancestors without transforms, overflow clipping, or stacking
 contexts, which the [protocol](docs/PROTOCOL.md#layout-constraint) states and
 the viewer reports through `console.warn`. Notes are a versioned JSON object

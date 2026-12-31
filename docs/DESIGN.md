@@ -141,7 +141,9 @@ text they select, or on a report element that a picking tool detects and
 names as the pointer moves, following the live mode of
 [impeccable](https://impeccable.style/). A note on text or an element
 highlights or outlines it and finds it again after a rebuild that keeps it;
-otherwise the note stays at its point. Each note also records a text snippet
+any other note, and one whose target is gone, is a numbered pin at its point.
+The notes themselves are listed in a panel beside the page, like the comments
+pane of a slide editor, so note text no longer sits on the page. Each note also records a text snippet
 from what it is on. Notes autosave in browser storage under a report-supplied
 document ID and the page ID, so they survive a rebuild that keeps both IDs.
 Changing the document ID detaches existing notes; notes of a renamed or removed
@@ -151,8 +153,8 @@ An explicit save writes the notes into the HTML file, so one file carries the
 report and its notes; a rebuild produces a file without them.
 
 The viewer never restyles report pages outside presentation mode, and report
-styles do not reach the viewer's shadow root; note highlights and outlines are
-drawn in that shadow root over the page, never in report markup. While
+styles do not reach the viewer's shadow root; note highlights, outlines, and pins
+are drawn in that shadow root over the page, never in report markup. While
 presenting it transforms only the current page, which requires page ancestors
 without transforms, overflow clipping, or stacking contexts. Viewer UI and notes are screen-only,
 so capture and PDF export are the same with or without it. The
