@@ -503,9 +503,7 @@ test("a save keeps newer changes and does not overwrite a rebuild", async () => 
     };
     await other.page.keyboard.press("Control+s");
     const deadline = Date.now() + 5_000;
-    // The file may be read while the browser is still writing it.
-    const latest = () => texts(path).catch(() => []);
-    while ((await latest())[0] !== "typed during the save") {
+    while ((await texts(path))[0] !== "typed during the save") {
       assert.ok(Date.now() < deadline, "the second save was dropped");
       await new Promise((done) => setTimeout(done, 20));
     }
