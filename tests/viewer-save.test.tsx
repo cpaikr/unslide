@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdtemp, readFile, rm, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, rename, rm, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -95,7 +95,10 @@ async function open(
   });
   await page.exposeFunction("testWrite", async (file: string, data: string) => {
     if (picker.failWrite) return false;
-    await writeFile(file, data, "base64");
+    // Mirror the picker committing on close. A concurrent reader must see a complete report.
+    const pending = `${file}.pending`;
+    await writeFile(pending, data, "base64");
+    await rename(pending, file);
     return true;
   });
   // tsx names nested functions through a helper the browser does not have.

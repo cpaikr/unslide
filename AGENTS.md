@@ -4,7 +4,19 @@
 
 ## Effect
 
-Before writing Effect code, run `effect-solutions list`, then `effect-solutions show <topic>` for the relevant guide. Do not guess Effect patterns.
+Before writing Effect code, run `effect-solutions list`, then
+`effect-solutions show <topic>` for the relevant guide. If the helper is
+missing, use Bun 1.1+ and this pinned lookup without a global install.
+Replace `basics` with a topic from the list.
+
+```sh
+npx --yes effect-solutions@0.5.3 list
+npx --yes effect-solutions@0.5.3 show basics
+```
+
+Check the examples against the Effect version pinned in `package.json`.
+If neither lookup works, report the gap and continue independent work.
+Do not guess Effect patterns.
 
 <!-- effect-solutions:end -->
 
