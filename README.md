@@ -162,6 +162,13 @@ belong in configuration.
 
 ## Presenting and Notes
 
+**Upgrading from 0.2.0.** Starting with 0.3.0, the viewer activates on the
+first reader input, even before you press `P`. In document mode it handles
+the shortcuts below, including Ctrl+S (Cmd+S on Mac) where Chrome offers
+a file picker. To keep the report passive, remove `PresentationViewer` and
+rebuild. To keep using notes, retain the same document and page IDs.
+Existing version 1 notes need no conversion.
+
 A report can carry the optional presentation viewer exported by
 `unslide/react`. `unslide init` places it with a generated document ID; keep
 that ID unchanged, and give independent reports different IDs:
